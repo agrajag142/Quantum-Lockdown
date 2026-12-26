@@ -1,7 +1,7 @@
 # QUANTUM LOCKDOWN for the PS5
 
 A new full-screen game in the style of Impossible Mission, built from
-NUCLEAR MISSION's parts. Version 093: a title screen, the lift shafts, four
+NUCLEAR MISSION's parts. Version 094: a title screen, the lift shafts, four
 room designs (four levels each), a new layout of the complex every game,
 equipment to search, the score, health, first aid kits, a 15 minute
 countdown, the lift area's panel with its mini map, music and sound, things
@@ -34,6 +34,40 @@ it draws the whole 1920x1080 picture itself.
   radio on the chest (its light), shoulder armour with a patch, elbow pads,
   boots up the shin with soles and laces, an earpiece and mic, a glint on
   the goggles, a strap and clip on the satchel.
+
+## Stage 1's graphics: ENHANCED (version 094)
+
+Only the picture: nothing about how the game plays has changed. Settings has
+**GRAPHICS: ENHANCED / CLASSIC** (saved); CLASSIC is stage 1 as it was.
+
+- **Materials** (`stage1_look.h`): every pixel of a room's back wall has a
+  height as well as a colour, so it faces a direction and catches the light:
+  beaten steel plate, corrugated sheet or glazed tiles (some fallen off), by
+  the column of rooms; domed rivets, round ribs, moss up from the floor. The
+  equipment's edges are rounded the same way.
+- **Lamps**: caged tubes under the ceiling and the ledges, warm or cold by the
+  room, some dead, some flickering. The ledges throw soft shadows, the
+  equipment a shade on the wall, the beams show in the haze. The EXIT lamps,
+  screens, coolant tubes and pits light what is round them.
+- **Lights that move**, on the same surfaces: the red warning lights, the
+  drone, electric arcs, the TV, failing tubes, the lamp on his goggles.
+- **Him**: shaded by the lamps round him, a rim of light on his edge, his
+  shadow on the wall behind, his reflection in the lift area's steel.
+- **The big fan**: daylight behind twisted, shaded blades, its beams sweeping
+  round the room.
+- **Reflections** in the wet floor and the catwalks' decks; **bloom**; dust
+  in the lamplight, embers from the pits, steam, drips.
+- **More to see**: pipes with valve wheels, slung cables, ivy, rubble; in the
+  lift area floodlights on the steel, services along the shaft, louvred
+  vents, junction boxes, big worn stencilled level numbers.
+- **Smooth edges** on every polygon, circle and line (`gfx.cpp`), in the whole
+  game.
+
+`fx.cpp` does the lighting: a room is lit once as he comes in, the moving
+lights, reflections and bloom every frame, shared out between 6 threads (the
+drawing thread does it all if the others don't run). If the picture stays
+under 50 frames a second for 2 seconds, it drops the bloom and the fan's
+beams, then the moving lights and reflections (`fxPace`).
 
 ## The complex
 

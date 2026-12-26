@@ -43,6 +43,12 @@ extern uint32_t g_frame[FB_W * FB_H];
 // Where drawing goes: g_frame, or a background picture being painted
 extern uint32_t *gfxTarget;
 extern uint32_t lut565[65536];
+// Smooth edges on polygons, circles and lines (off: the old hard ones)
+extern bool gfxSmooth;
+// When set, every shape also writes gfxTagVal here (fx.cpp: what each pixel is); gfxMaskOnly: and nothing in the picture
+extern uint8_t *gfxTag;
+extern uint8_t gfxTagVal;
+extern bool gfxMaskOnly;
 
 void gfxInit();
 

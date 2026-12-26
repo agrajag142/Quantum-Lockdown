@@ -12,6 +12,10 @@
 uint32_t g_frame[FB_W * FB_H];
 uint32_t *gfxTarget = g_frame;
 uint32_t lut565[65536];
+bool gfxSmooth = true;
+uint8_t *gfxTag = nullptr;
+uint8_t gfxTagVal = 0;
+bool gfxMaskOnly = false;
 
 static int clipY0 = 0, clipY1 = FB_H - 1;   // pixel rows
 
@@ -55,8 +59,57 @@ void pxSpan(int y, int x0, int x1, uint32_t c) {
     }
     return;
   }
+  if (gfxTag) {
+    memset(gfxTag + (size_t)y * FB_W + x0, gfxTagVal, x1 - x0 + 1);
+    if (gfxMaskOnly) return;
+  }
   for (int x = x0; x <= x1; x++) row[x] = c;
 }
+
+// ---- smooth edges: each row of pixels is cut in 4, and how much of each pixel is
+// covered is added up (0..256): the edge pixels are mixed, the middle is filled as before
+static int16_t cover[FB_W + 2], coverRun[FB_W + 2];   // a pixel's own part; from here on, whole pixels
+static int coverLo, coverHi;
+static inline void coverStart() { coverLo = FB_W; coverHi = -1; }
+static inline void coverSpan(float xa, float xb) {    // one quarter row, from xa to xb
+  if (xa < 0) xa = 0;
+  if (xb > FB_W) xb = FB_W;
+  if (xb <= xa) return;
+  int a = (int)(xa * 64), b = (int)(xb * 64), ia = a >> 6, ib = b >> 6;
+  if (ia < coverLo) coverLo = ia;
+  if (ib > coverHi) coverHi = ib;
+  if (ia == ib) { cover[ia] += b - a; return; }
+  cover[ia] += 64 - (a & 63);
+  cover[ib] += b & 63;
+  coverRun[ia + 1] += 64;
+  coverRun[ib] -= 64;
+}
+static void coverRow(int y, uint32_t c) {
+  if (coverHi < coverLo) return;
+  int hi = coverHi < FB_W ? coverHi : FB_W - 1, run = 0;
+  uint32_t *row = gfxTarget + (size_t)y * FB_W;
+  uint8_t *tag = gfxTag && spanBlend <= 0 ? gfxTag + (size_t)y * FB_W : nullptr;
+  int r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+  for (int x = coverLo; x <= hi; x++) {
+    run += coverRun[x];
+    int k = run + cover[x];
+    if (k <= 0) continue;
+    if (tag) {
+      if (k > 100) tag[x] = gfxTagVal;
+      if (gfxMaskOnly) continue;
+    }
+    if (spanBlend > 0) k = (k * spanBlend) >> 8;
+    if (k >= 255) { row[x] = c; continue; }
+    uint32_t p = row[x];
+    int pr = p & 255, pg = (p >> 8) & 255, pb = (p >> 16) & 255;
+    row[x] = rgba(pr + (((r - pr) * k) >> 8), pg + (((g - pg) * k) >> 8), pb + (((b - pb) * k) >> 8));
+  }
+  int n = coverHi - coverLo + 2;
+  if (coverLo + n > FB_W + 2) n = FB_W + 2 - coverLo;
+  memset(cover + coverLo, 0, n * 2);
+  memset(coverRun + coverLo, 0, n * 2);
+}
+
 
 void pxRect(int x0, int y0, int x1, int y1, uint32_t c) {
   if (y0 < clipY0) y0 = clipY0;
@@ -71,10 +124,36 @@ void pxPoly(const float *xs, const float *ys, int n, uint32_t c) {
     if (ys[i] < minY) minY = ys[i];
     if (ys[i] > maxY) maxY = ys[i];
   }
+  float cross[40];
+  if (gfxSmooth) {
+    int y0 = (int)floorf(minY), y1 = (int)ceilf(maxY) - 1;
+    if (y0 < clipY0) y0 = clipY0;
+    if (y1 > clipY1) y1 = clipY1;
+    for (int y = y0; y <= y1; y++) {
+      coverStart();
+      for (int s = 0; s < 4; s++) {
+        float fy = y + 0.125f + s * 0.25f;
+        int k = 0;
+        for (int i = 0; i < n && k < 40; i++) {
+          int j = (i + 1 == n) ? 0 : i + 1;
+          float a = ys[i], b = ys[j];
+          if ((a <= fy && b > fy) || (b <= fy && a > fy)) cross[k++] = xs[i] + (fy - a) * (xs[j] - xs[i]) / (b - a);
+        }
+        for (int a = 1; a < k; a++) {
+          float v = cross[a];
+          int b = a - 1;
+          while (b >= 0 && cross[b] > v) { cross[b + 1] = cross[b]; b--; }
+          cross[b + 1] = v;
+        }
+        for (int a = 0; a + 1 < k; a += 2) coverSpan(cross[a], cross[a + 1]);
+      }
+      coverRow(y, c);
+    }
+    return;
+  }
   int y0 = edgeLo(minY), y1 = edgeLo(maxY) - 1;
   if (y0 < clipY0) y0 = clipY0;
   if (y1 > clipY1) y1 = clipY1;
-  float cross[40];
   for (int y = y0; y <= y1; y++) {
     float fy = y + 0.5f;
     int k = 0;
@@ -95,6 +174,22 @@ void pxPoly(const float *xs, const float *ys, int n, uint32_t c) {
 
 void pxCircle(float cx, float cy, float r, uint32_t c) {
   if (r <= 0) return;
+  if (gfxSmooth) {
+    int y0 = (int)floorf(cy - r), y1 = (int)ceilf(cy + r) - 1;
+    if (y0 < clipY0) y0 = clipY0;
+    if (y1 > clipY1) y1 = clipY1;
+    for (int y = y0; y <= y1; y++) {
+      coverStart();
+      for (int s = 0; s < 4; s++) {
+        float dy = y + 0.125f + s * 0.25f - cy, h = r * r - dy * dy;
+        if (h <= 0) continue;
+        float dx = sqrtf(h);
+        coverSpan(cx - dx, cx + dx);
+      }
+      coverRow(y, c);
+    }
+    return;
+  }
   int y0 = edgeLo(cy - r), y1 = edgeLo(cy + r) - 1;
   if (y0 < clipY0) y0 = clipY0;
   if (y1 > clipY1) y1 = clipY1;
