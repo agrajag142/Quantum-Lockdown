@@ -336,7 +336,7 @@ static void gatherRoomLights() {
     for (int i = 0; i < rLampCount; i++) {
       if (rLamp[i].state != 2) continue;
       float k = lampFlicker(i) * 0.85f;
-      fxl1(rLamp[i].x, rLamp[i].y + 26, 60, rLamp[i].under ? 190 : 250, lampR * k, lampG * k, lampB * k);
+      fxl1(rLamp[i].x, rLamp[i].y + 26, 60, rLamp[i].under ? 170 : 165, lampR * k, lampG * k, lampB * k);
     }
   for (int i = 0; i < ornCount && !plain; i++) {
     const Ornament &o = orn[i];

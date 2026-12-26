@@ -389,8 +389,8 @@ void fxLightRoom(const FxLight *ls, int n) {
     for (int x = mn; x <= mx; x++) {
       uint32_t p = al[x], f = o[x];
       float fr = f & 255, fg = (f >> 8) & 255, fb = (f >> 16) & 255;   // (what is bright already gains less)
-      int r = (int)(fr + ((p & 255) + 14) * ar[x] * (1 - fr * 0.0031f)), g = (int)(fg + (((p >> 8) & 255) + 14) * ag[x] * (1 - fg * 0.0031f)),
-          b = (int)(fb + (((p >> 16) & 255) + 14) * ab[x] * (1 - fb * 0.0031f));
+      int r = (int)(fr + ((p & 255) + 14) * ar[x] * fmaxf(0.0f, 1 - fr * 0.0042f)), g = (int)(fg + (((p >> 8) & 255) + 14) * ag[x] * fmaxf(0.0f, 1 - fg * 0.0042f)),
+          b = (int)(fb + (((p >> 16) & 255) + 14) * ab[x] * fmaxf(0.0f, 1 - fb * 0.0042f));
       uint32_t q = rgba(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
       o[x] = tg[x] == TAG_LAMP ? f : q;
     }
