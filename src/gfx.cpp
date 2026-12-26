@@ -274,6 +274,7 @@ void blendPolygonF(const float *xs, const float *ys, int n, int r, int g, int b,
     fy[i] = ys[i] * UNIT_K;
   }
   spanBlend = (int)(clampv(a, 0.0f, 1.0f) * 256);
+  if (spanBlend <= 0) return;           // (nothing to see: 0 would mean solid)
   pxPoly(fx, fy, n, rgba(r, g, b));
   spanBlend = 0;
 }

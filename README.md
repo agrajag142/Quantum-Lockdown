@@ -1,7 +1,7 @@
 # QUANTUM LOCKDOWN for the PS5
 
 A new full-screen game in the style of Impossible Mission, built from
-NUCLEAR MISSION's parts. Version 095: a title screen, the lift shafts, four
+NUCLEAR MISSION's parts. Version 096: a title screen, the lift shafts, four
 room designs (four levels each), a new layout of the complex every game,
 equipment to search, the score, health, first aid kits, a 15 minute
 countdown, the lift area's panel with its mini map, music and sound, things
@@ -74,6 +74,20 @@ beams, then the moving lights and reflections (`fxPace`).
 The same lighting engine (above) for the lab (`lab_look.h`: walls and lamps;
 `lab_lights.h`: what moves). Where stage 1 is a ruin, the lab is new and clean.
 Same setting (GRAPHICS: ENHANCED / CLASSIC); only the picture has changed.
+
+## The scenes' graphics: ENHANCED (version 096)
+
+The title, the missile launches and landings, the QUANTUMLOOP ride and the
+end of the game (`scene_look.h`), with the same setting:
+
+- A launch or landing is drawn at the size it is shown (it used to be drawn
+  small and blown up behind the title). Each has two pictures, lit once: as
+  it is, and lit by the fire; every frame mixes them by how bright the fire is.
+- Fire and smoke are soft puffs gathered in a quarter size picture, then laid
+  over with a churning grain (`fxPuff...` in `fx.cpp`): the missile's flame and
+  trail, the mushroom cloud, burning buildings, the quantum computer's gas.
+- The name in neon, Dr. Voss's room coming up out of the dark as the machine
+  starts, the ride's cabin lit by the tunnel's lamps, sunbeams on the hills.
 
 - **Every room its own mood** (`labTone`): glossy panelled walls with a strip of
   light along them in the room's colour (teal in the medical bay, blue in

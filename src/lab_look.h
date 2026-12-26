@@ -78,7 +78,7 @@ static void labWallHD(int kind) {
     for (int x = 0; x < SCREEN_W; x += 90) if (lookH(x, 5) % 3) fillRect(x + 4, ROOM_FLOOR_Y - 64, x + 74, ROOM_FLOOR_Y - 62, rgb565((int)(90 + 120 * t.ar), (int)(90 + 120 * t.ag), (int)(90 + 120 * t.ab)));
   } else fillRect(0, ROOM_FLOOR_Y - 64, SCREEN_W - 1, ROOM_FLOOR_Y - 62, rgb565((int)(90 + 165 * t.ar), (int)(90 + 165 * t.ag), (int)(90 + 165 * t.ab)));
   for (int i = 0; i < LAB_LAMPS; i++) {                                        // the ceiling's light panels
-    if (labLampHidden(kind, i)) continue;
+    if (labLampHidden(kind, i) || fxLabNoPanels) continue;
     int x = labLampX(i), y = labLampY(kind);
     gfxTagVal = TAG_THING;
     fillRect(x - 50, y - 1, x + 50, y + 6, rgb565(150, 156, 168));

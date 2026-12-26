@@ -43,7 +43,7 @@
 #include <string.h>
 
 // ============================================================ settings
-#define GAME_VERSION      "095"
+#define GAME_VERSION      "096"
 #define COLS              9        // columns of rooms across...
 #define ROWS              6        // ...rows down...
 #define ROOM_COUNT        30       // ...and the rooms in them
@@ -6045,6 +6045,7 @@ static void paintAgeing(int wr, int wg, int wb, const int *ribs) {
 
 static float feetY();
 static bool inCar(float x);
+static bool fxLabNoPanels = false;         // (the title's room: open to the top of the screen, no ceiling lights)
 static bool fxSceneLit = false;            // (a cut scene's room is lit in roomBg, though we're out on a walkway)
 #define BAY_CONSOLE_LOOK_X 1160
 static void drawEscBeams(int fy);
@@ -6648,14 +6649,17 @@ static void drawQcMachine(float power, float t, float spin) {   // the fans, the
   for (int c = 0; c < 10; c++)                                 // the console's keys
     if (((int)(t * 2 + c * 3) % 4) == 0) fillRect(112 + c * 14, ROOM_FLOOR_Y - 112, 120 + c * 14, ROOM_FLOOR_Y - 106, rgb565(70, 170, 255));
   // the cooling gas, rising slowly round the machine
+  if (fxOn) fxPuffsClear();
   for (int j = 0; j < 22; j++) {
     float u = fmodf(t * 0.07f + j * 0.137f, 1.0f);
     int side = j & 1 ? 1 : -1;
     float x = QC_X + side * (118 + 50 * u + 10 * sinf(t * 0.8f + j)), y = ROOM_FLOOR_Y - 30 - u * 470;
     float a = 0.34f * (1 - u) * fminf(1.0f, u * 6) * power;
+    if (fxOn) { fxPuffSmoke(x * UNIT_K, y * UNIT_K, (30 + 58 * u) * UNIT_K, 150, 196, 255, a * 0.62f); continue; }
     glowDisc(x, y, 22 + 44 * u, 220, 240, 255, a);
     glowDisc(x + side * 6, y - 8, 12 + 24 * u, 240, 250, 255, a * 0.8f);
   }
+  if (fxOn) fxPuffsDraw(0, 0, FB_W, FB_H, t, 1.2f);
 }
 static void drawQComputerAnim() {
   float t = clockT;
@@ -8132,29 +8136,31 @@ static float lsT = 0, lsSoundT = 0, lsX = 0, lsY = 0, lsAng = 0, lsDir = 1, lsSp
 static uint32_t frameSave[FB_W * FB_H];       // (the game's frame, to shrink beside the scene)
 
 static int lsRand(int lo, int hi) { return fxRnd(lo, hi); }   // lo..hi-1
+static float lsOX = LS_X, lsOY = LS_Y, lsK = 1;   // where the square goes (pixels) and its scale: beside the game, or (ENHANCED) filling the screen
 // (NUCLEAR MISSION's pixels -> the square)
 static void lsRect(int x0, int y0, int x1, int y1, uint16_t c) {
   x0 = clampv(x0, 0, LS_SIZE - 1); x1 = clampv(x1, 0, LS_SIZE - 1);
   y0 = clampv(y0, 0, LS_SIZE - 1); y1 = clampv(y1, 0, LS_SIZE - 1);
   if (x1 < x0 || y1 < y0) return;
-  pxRect(LS_X + x0, LS_Y + y0, LS_X + x1, LS_Y + y1, c32(c));
+  if (lsK == 1) pxRect((int)lsOX + x0, (int)lsOY + y0, (int)lsOX + x1, (int)lsOY + y1, c32(c));
+  else pxRect((int)lroundf(lsOX + x0 * lsK), (int)lroundf(lsOY + y0 * lsK), (int)lroundf(lsOX + (x1 + 1) * lsK) - 1, (int)lroundf(lsOY + (y1 + 1) * lsK) - 1, c32(c));
 }
 static void lsPoly(const int *xs, const int *ys, int n, uint16_t c) {
   float fx[12], fy[12];
-  for (int i = 0; i < n && i < 12; i++) { fx[i] = (float)(LS_X + xs[i]); fy[i] = (float)(LS_Y + ys[i]); }
+  for (int i = 0; i < n && i < 12; i++) { fx[i] = lsOX + xs[i] * lsK; fy[i] = lsOY + ys[i] * lsK; }
   pxPoly(fx, fy, n, c32(c));
 }
-static void lsCircle(float x, float y, float r, uint16_t c) { pxCircle(LS_X + x, LS_Y + y, r, c32(c)); }
-static void lsLine(float x0, float y0, float x1, float y1, uint16_t c, bool thick) { pxLine(LS_X + x0, LS_Y + y0, LS_X + x1, LS_Y + y1, thick ? 3.0f : 1.5f, c32(c)); }
+static void lsCircle(float x, float y, float r, uint16_t c) { pxCircle(lsOX + x * lsK, lsOY + y * lsK, r * lsK, c32(c)); }
+static void lsLine(float x0, float y0, float x1, float y1, uint16_t c, bool thick) { pxLine(lsOX + x0 * lsK, lsOY + y0 * lsK, lsOX + x1 * lsK, lsOY + y1 * lsK, (thick ? 3.0f : 1.5f) * lsK, c32(c)); }
 static void lsText(const char *t, float x, float y, float size, uint16_t c, bool thick) {
-  drawVectorText(t, (LS_X + x) / UNIT_K, (LS_Y + y) / UNIT_K, size / UNIT_K, c, thick);
+  drawVectorText(t, (lsOX + x * lsK) / UNIT_K, (lsOY + y * lsK) / UNIT_K, size * lsK / UNIT_K, c, thick);
 }
 static void lsTint(float x, float y, float r, int cr, int cg, int cb, float a) {   // a see-through disc
   float xs[20], ys[20];
   for (int i = 0; i < 20; i++) {
     float t = i * 6.2832f / 20;
-    xs[i] = (LS_X + x + cosf(t) * r) / UNIT_K;
-    ys[i] = (LS_Y + y + sinf(t) * r) / UNIT_K;
+    xs[i] = (lsOX + (x + cosf(t) * r) * lsK) / UNIT_K;
+    ys[i] = (lsOY + (y + sinf(t) * r) * lsK) / UNIT_K;
   }
   blendPolygonF(xs, ys, 20, cr, cg, cb, a);
 }
@@ -8325,6 +8331,9 @@ static void ldBuilding(int i, bool ruined, float t, float glow) {
   }
 }
 
+static void ldWords(float b);
+static bool sceneHD();                   // (scene_look.h: ENHANCED)
+static void drawSceneHD();
 static void drawLandScene() {
   gfxClip((int)(LS_Y / UNIT_K), (int)((LS_Y + LS_SIZE - 1) / UNIT_K));
   float t = lsT, b = t - LD_FALL;                                      // b: since the detonation
@@ -8402,7 +8411,11 @@ static void drawLandScene() {
     float a = 1.0f - b / 0.8f;
     lsTint(LS_SIZE / 2, LS_SIZE / 2, 560, 255, 255, 250, a);
   }
-  // the words: the city, the toll (not at the end of the game: it lists them itself)
+  ldWords(b);
+  gfxClipAll();
+}
+static void ldWords(float b) {                // the words: the city, the toll (not at the end of the game: it lists them itself)
+  const City &ct = cities[landCity[ldSite]];
   if (b > 1.0f && !lsNoNames) {
     char name[48], line[64], num[24];
     snprintf(name, sizeof(name), "%s, %s", ct.name, ct.country);
@@ -8426,7 +8439,6 @@ static void drawLandScene() {
       }
     }
   }
-  gfxClipAll();
 }
 
 // The site's sign: yellow and black edged, its name stencilled (on the title: blank)
@@ -8617,6 +8629,7 @@ static void lsSiloBase(int lit) {
       lsRect(x, y + bend, x + 3, y + bend, rgb565((int)(30 * k), (int)(30 * k), (int)(34 * k)));
       lsRect(x, y + bend + 1, x + 3, y + bend + 1, rgb565((int)(95 * k), (int)(95 * k), (int)(100 * k)));
     }
+  gfxTagVal = TAG_THING;
   for (int r = 0; r < 2; r++) lsRect(70 + r * 40, 0, 74 + r * 40, 609, rgb565(60, 62, 66));   // a ladder
   for (int y = 20; y < 600; y += 26) lsRect(70, y, 114, y + 3, rgb565(56, 58, 62));
   for (int i = 0; i < 3; i++) {                                                             // pipes
@@ -8650,6 +8663,7 @@ static void lsSiloTop() {
     int b = 60 + (int)((st >> 20) % 150);
     lsRect(x, y, x + 1, y + 1, rgb565(b, b, b + 20 > 255 ? 255 : b + 20));
   }
+  gfxTagVal = TAG_PIT;
   int xs[24], ys[24], n = 0;                  // the hills
   xs[n] = 0; ys[n++] = LS_GROUND;
   for (int i = 0; i <= 20; i++) {
@@ -8661,7 +8675,9 @@ static void lsSiloTop() {
     int qx[4] = { xs[i], xs[i + 1], xs[i + 1], xs[i] }, qy[4] = { ys[i], ys[i + 1], LS_GROUND, LS_GROUND };
     lsPoly(qx, qy, 4, rgb565(14, 16, 26));
   }
+  gfxTagVal = TAG_WALL;
   lsRect(0, LS_GROUND, LS_SIZE - 1, LS_SIZE - 1, rgb565(26, 25, 22));
+  gfxTagVal = TAG_THING;
   lsRect(200, LS_GROUND - 6, 520, LS_GROUND + 30, rgb565(84, 84, 80));
   lsRect(200, LS_GROUND - 6, 520, LS_GROUND - 3, rgb565(130, 130, 124));
   lsRect(270, LS_GROUND - 6, 450, LS_SIZE - 1, rgb565(6, 6, 6));
@@ -8690,7 +8706,9 @@ static void lsSiloTop() {
   lsSign(611, LS_GROUND + 60, 212, 2.2f);
 }
 
+static void lsWords();
 static void drawLaunchScene() {
+  if (sceneHD()) { drawSceneHD(); return; }
   if (lsKind == 1) {
     drawLandScene();
     return;
@@ -8769,6 +8787,12 @@ static void drawLaunchScene() {
       lsMissileAt(lsX, lsY, lsAng, lsScale, true);
       gfxClip((int)(LS_Y / UNIT_K), (int)((LS_Y + LS_SIZE - 1) / UNIT_K));
     }
+    lsWords();
+  }
+  gfxClipAll();
+}
+static void lsWords() {
+  {
     if (lsTyped > 0 && !lsNoNames) {                                // MISSILE LAUNCHED, the site
       char head[20] = "MISSILE LAUNCHED";
       int n1 = lsTyped < 16 ? lsTyped : 16;
@@ -8782,16 +8806,18 @@ static void drawLaunchScene() {
       }
     }
   }
-  gfxClipAll();
 }
 
 // The frame with a launch on: the game shrunk on the left, the scene on the right
 static void composeLaunchFrame() {
   memcpy(frameSave, g_frame, sizeof(frameSave));
-  pxRect(0, 0, FB_W - 1, FB_H - 1, 0);
-  drawLaunchScene();
   const int GW = 1200, GH = 675, GY = (FB_H - GH) / 2;   // (5/8 of the size)
-  for (int y = 0; y < GH; y++) {
+  pxRect(0, 0, GW - 1, GY - 1, 0);
+  pxRect(0, GY + GH, GW - 1, FB_H - 1, 0);
+  pxRect(GW, 0, FB_W - 1, LS_Y - 1, 0);
+  pxRect(GW, LS_Y + LS_SIZE, FB_W - 1, FB_H - 1, 0);
+  drawLaunchScene();
+  fxBands(GH, [](void *, int y) {
     int sy = y * FB_H / GH;
     const uint32_t *r0 = frameSave + sy * FB_W, *r1 = frameSave + (sy + 1 < FB_H ? sy + 1 : sy) * FB_W;
     uint32_t *d = g_frame + (GY + y) * FB_W;
@@ -8801,7 +8827,7 @@ static void composeLaunchFrame() {
       d[x] = (((a & 0xFF00FF) + (b & 0xFF00FF) + (c & 0xFF00FF) + (e & 0xFF00FF)) >> 2 & 0xFF00FF) |
              (((a & 0x00FF00) + (b & 0x00FF00) + (c & 0x00FF00) + (e & 0x00FF00)) >> 2 & 0x00FF00) | (a & 0xFF000000);
     }
-  }
+  }, nullptr);
   pxRect(GW, 0, GW + 1, FB_H - 1, c32(rgb565(60, 64, 80)));   // (a line between them)
   drawVectorText(lsKind ? "NUCLEAR IMPACT" : "NUCLEAR LAUNCH", (LS_X + LS_SIZE / 2) / UNIT_K, (LS_Y - 50) / UNIT_K, 3.0f,
                  fmodf(clockT, 0.6f) < 0.35f ? rgb565(255, 60, 40) : rgb565(140, 30, 20), true);
@@ -14423,6 +14449,7 @@ static void goStartScene() {                 // the landing: the city with the m
   startLandScene(best);
   goSceneOn = true;
 }
+static void finishPeace(float t);
 static void drawPeaceScene(float t) {        // the world, safe
   for (int y = 0; y < 440; y += 6) {         // the sky: deep blue to pale
     float k = y / 440.0f;
@@ -14556,6 +14583,7 @@ static void drawGameOver() {
       blendRect(0, 0, SCREEN_W - 1, SCREEN_H - 1, 0, 0, 0, 0.5f * k);
     } else {
       drawPeaceScene(gameOverT);
+      if (sceneHD()) finishPeace(gameOverT);
       if (k < 1) blendRect(0, 0, SCREEN_W - 1, SCREEN_H - 1, 0, 0, 0, 1 - k);
       blendRect(240, 70, SCREEN_W - 241, SCREEN_H - 70, 0, 0, 0, 0.5f * k);
     }
@@ -15897,7 +15925,9 @@ static void drawRideRoute(float t, int y1) {
   drawVectorText(b, (float)cx, ty - 22.0f, 1.1f, rgb565(140, 220, 255), false);
 }
 
+static void drawRideHD(float t);
 static void drawRide(float t) {
+  if (sceneHD()) { drawRideHD(t); return; }
   gfxClip(HUD_H, PLAY_Y1);
   const int roofY = 196;                                                 // (the cabin's roof: the route map above it)
   fillRect(0, HUD_H, SCREEN_W - 1, PLAY_Y1, rgb565(176, 180, 188));    // the cabin wall
@@ -16395,9 +16425,13 @@ static void drawTitleEffects() {
 #define VS_HACK_EACH 2.4f
 static bool vsOn = false;
 static float vsT = 0, vsSpin = 0;
+static void bakeVossTitle();
+static void lightVossTitle(float t, float pw);
+static void finishVossTitle(float t);
 static void paintVossRoom() {                // the quantum computer room, into roomBg (as stage 2 paints it)
   gfxTarget = roomBg;
   gfxClipAll();
+  if (fxOn) { labTagsOn(); gfxTagVal = TAG_WALL; }
   pxRect(0, 0, FB_W - 1, FB_H - 1, 0);
   armoryWall();                              // (no ceiling, no side walls or doors: the room open to the edges of the screen)
   for (int y = 0; y < CEIL_Y + 61; y += 4) { // the wall, on up to the top, darkening
@@ -16408,9 +16442,13 @@ static void paintVossRoom() {                // the quantum computer room, into 
     fillRect(x, 0, x + 1, CEIL_Y + 60, rgb565(14, 16, 22));
     fillRect(x + 2, 0, x + 2, CEIL_Y + 60, rgb565(40, 46, 58));
   }
+  const bool hd = fxOn;
+  if (hd) { fxLabNoPanels = true; labWallHD(LK_TEST); fxLabNoPanels = false; }
   paintTestRoom();
+  gfxTagVal = TAG_FLOOR;
   labFloor(0, SCREEN_W - 1, ROOM_FLOOR_Y, PLAY_Y1);
   gfxTarget = g_frame;
+  if (hd) bakeVossTitle();
 }
 static void startVossScene() {
   vsOn = true;
@@ -16429,9 +16467,12 @@ static int vsSiteState(int i) {              // 0 secure, 1 breaching, 2 hacked
   return vsT < t0 ? 0 : vsT < t0 + VS_HACK_EACH * 0.75f ? 1 : 2;
 }
 static void drawVossScene() {
-  memcpy(g_frame, roomBg, sizeof(roomBg));
   float t = vsT, pw = vsPower();
+  const bool hd = sceneHD();
+  if (hd) lightVossTitle(t, pw);             // (the room in the dark, coming up as it powers up)
+  else memcpy(g_frame, roomBg, sizeof(roomBg));
   drawQcMachine(pw, t, vsSpin);
+  fxPeople = fxSceneLit = hd;
   // DR. VOSS: in at the left door, across to the console, working it, then turning to us
   AgentPose p;
   float x, walkEnd = 4.2f;
@@ -16454,6 +16495,7 @@ static void drawVossScene() {
     dir = 1;
   }
   if (x > -30) drawPersonU(p, x, ROOM_FLOOR_Y, dir, AGENT_SCALE, PK_PROFESSOR);
+  fxPeople = fxSceneLit = false;
   // the screens: dark, then booting
   char b[64];
   if (pw > 0.3f) {                           // SITE STATUS (left)
@@ -16504,7 +16546,8 @@ static void drawVossScene() {
   }
   // the dark, lifting as it powers up; the fades in and out
   float dark = 0.62f * (1 - pw);
-  if (dark > 0) blendRect(0, HUD_H, SCREEN_W - 1, SCREEN_H - 1, 0, 0, 0, dark);
+  if (hd) finishVossTitle(t);
+  else if (dark > 0) blendRect(0, HUD_H, SCREEN_W - 1, SCREEN_H - 1, 0, 0, 0, dark);
   float fade = fminf(1.0f, t / 1.0f) * fminf(1.0f, (VS_SECONDS - t) / 1.0f);
   if (fade < 1) blendRect(0, 0, SCREEN_W - 1, SCREEN_H - 1, 0, 0, 0, 1 - fade);
   // the captions
@@ -16565,7 +16608,9 @@ static void drawTitleScene() {
   drawScaledScene(TS_CROP_Y, 154);
 }
 // The cut scene's square (a launch, a landing), a crop of it scaled up to fill the screen, darkened (bright/256)
+static void drawSceneFull(int cropY, uint32_t bright);
 static void drawScaledScene(int cropY, uint32_t bright) {
+  if (sceneHD()) { drawSceneFull(cropY, bright); return; }
   lsNoNames = true;
   drawLaunchScene();
   lsNoNames = false;
@@ -16602,9 +16647,13 @@ static void drawScaledScene(int cropY, uint32_t bright) {
   }
 }
 
+static bool neonReady;
+static void bakeNeon(const char *w1, float y1, const char *w2, float y2, float size);
+static void drawNeon(float k);
 static void drawTitle() {
   gfxTarget = g_frame;
   gfxClipAll();
+  if (sceneHD() && !neonReady) bakeNeon("QUANTUM", 62, "LOCKDOWN", 156, 10.0f);
   if (vsOn) drawVossScene();                 // Dr. Voss's scene first (the name and PRESS X TO START over it, as on the others)
   else drawTitleScene();                     // NUCLEAR MISSION's launch (and now and then a landing) behind it all
   gfxClipAll();
@@ -16614,8 +16663,12 @@ static void drawTitle() {
   uint16_t glow = rgb565(60 + (int)(40 * pulse), 34, 12), main = rgb565(255, 190, 70);
   const float ty1 = 62, ty2 = 156, ts = 10.0f;
   bool glitch = fmodf(clockT, 4.3f) < 0.16f;
-  drawVectorTextW(w1, SCREEN_W / 2, ty1, ts, glow, 9.0f);
-  drawVectorTextW(w2, SCREEN_W / 2, ty2, ts, glow, 9.0f);
+  if (sceneHD()) {                             // (ENHANCED: a neon sign: its light spilling round it)
+    drawNeon(0.80f + 0.20f * pulse);
+  } else {
+    drawVectorTextW(w1, SCREEN_W / 2, ty1, ts, glow, 9.0f);
+    drawVectorTextW(w2, SCREEN_W / 2, ty2, ts, glow, 9.0f);
+  }
   if (glitch) {
     float j = 9.0f * sinf(clockT * 97.0f);
     drawVectorTextW(w1, SCREEN_W / 2 - j, ty1, ts, rgb565(255, 40, 60), 3.0f);
@@ -16627,6 +16680,10 @@ static void drawTitle() {
   }
   drawVectorTextW(w1, SCREEN_W / 2, ty1, ts, main, 3.4f);
   drawVectorTextW(w2, SCREEN_W / 2, ty2, ts, main, 3.4f);
+  if (sceneHD()) {
+    drawVectorTextW(w1, SCREEN_W / 2, ty1, ts, rgb565(255, 238, 196), 1.4f);
+    drawVectorTextW(w2, SCREEN_W / 2, ty2, ts, rgb565(255, 238, 196), 1.4f);
+  }
   // the panel: the mission objectives, then the high scores, 15 seconds each (on a dark band, over the scene; not over Dr. Voss's)
   if (!vsOn) {
     blendRect(150, TPANEL_Y0 - 14, SCREEN_W - 151, TPANEL_Y0 + 336, 0, 0, 0, 0.55f);
@@ -16749,6 +16806,7 @@ void gameInit(uint32_t seed) {
   onTitle = true;
 }
 
+#include "scene_look.h"   // (the title, the launches and landings, the ride with GRAPHICS: ENHANCED)
 #include "lab_lights.h"   // (stage 2 with GRAPHICS: ENHANCED: what moves)
 
 void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {

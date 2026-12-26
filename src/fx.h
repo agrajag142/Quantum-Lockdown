@@ -34,7 +34,7 @@ struct FxLight { float x, y, z, r, cr, cg, cb; };                    // one that
 
 void fxInit();
 void fxBands(int n, void (*fn)(void *ctx, int band), void *ctx);     // run fn for each band, on every core
-void fxBakeRoom(uint32_t *pic, const FxLamp *lamps, int nLamps, const FxRect *rects, int nRects, float ar, float ag, float ab);
+void fxBakeRoom(uint32_t *pic, const FxLamp *lamps, int nLamps, const FxRect *rects, int nRects, float ar, float ag, float ab, bool again = false);   // (again: the same picture, other lamps)
 void fxLightRoom(const FxLight *l, int n);                           // over the room's picture in g_frame
 void fxFanRays(float cx, float cy, float r, float reach, float spin, int blades, float k);   // light through a turning fan
 void fxLightAt(float x, float y, float *e, float *d);                // the lamps' light there (e: rgb), and where from (d: x, y)
@@ -49,8 +49,19 @@ void fxAgentShade(const float *e, const float *d, const FxLight *l, int n, bool 
 void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, int y1, int scroll);
 void fxShaftLightAt(float x, float y, float *e, float *d);
 void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_t tag, float t, bool puddles = true);   // a polished edge or wet floor (pixels)
-void fxPost(int y0, int y1);                                         // bloom, darker corners (pixel rows)
+void fxPost(int y0, int y1, int x0 = 0, int x1 = FB_W);                                         // bloom, darker corners (pixel rows)
 extern int fxBloomFrom;                                              // how bright before it glows (0..1020)
 void fxLitPatch(int x0, int y0, int x1, int y1, float ar, float ag, float ab);   // light what was just drawn there (marked in fxMask, units)
+// Fire and smoke: soft things, gathered in a small picture (4 pixels a cell), then laid over the big one with
+// a churning grain. All in pixels. Draw from the back: smoke hides what is behind it, fire too
+void fxPuffsClear();
+void fxPuffGlow(float x, float y, float r, float cr, float cg, float cb, float a);         // light (colours 0..255)
+void fxPuffSmoke(float x, float y, float r, float cr, float cg, float cb, float a);        // a billow
+void fxPuffJet(float x, float y, float ux, float uy, float len, float w0, float w1, float t, float heat);   // a flame, from (x, y) along (ux, uy)
+void fxPuffsDraw(int x0, int y0, int x1, int y1, float t, float grain = 1);
+void fxMix(const uint32_t *a, const uint32_t *b, float k, int x0, int y0, int x1, int y1);   // g_frame = a..b
+void fxMixRound(const uint32_t *a, const uint32_t *b, float cx, float cy, float rad, float edge, float bright, int x0, int y0, int x1, int y1);   // b within rad of (cx, cy), a outside (lit by bright)
+void fxDarken(float k, float warm);
+void fxStain(const uint8_t *m, int x0, int y0, int w, int h, float r, float g, float b);
 void fxPace(float dt);                                               // (keeps an eye on the frame rate)
 #endif

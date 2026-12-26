@@ -216,8 +216,8 @@ static inline void ease(float &r, float &g, float &b) {
 static inline bool standsOut(uint8_t t) { return t == TAG_THING || t == TAG_PLAT || t == TAG_SIDE || t == TAG_LAMP || t == TAG_FLOOR; }
 static inline int lum(uint32_t p) { return ((p & 255) * 2 + ((p >> 8) & 255) * 5 + ((p >> 16) & 255)) >> 3; }
 
-void fxBakeRoom(uint32_t *pic, const FxLamp *lamps, int nLamps, const FxRect *rects, int nRects, float ar, float ag, float ab) {
-  memcpy(albedo, pic, sizeof(albedo));
+void fxBakeRoom(uint32_t *pic, const FxLamp *lamps, int nLamps, const FxRect *rects, int nRects, float ar, float ag, float ab, bool again) {
+  if (!again) memcpy(albedo, pic, sizeof(albedo));
   // 1. the lamps, with the platforms' shadows: each lamp is 5 points along its length, so the shadows' edges are soft
   rows(0, LH, [&](int cy) {
     for (int cx = 0; cx < LW; cx++) {
@@ -661,12 +661,13 @@ void fxLitPatch(int ux0, int uy0, int ux1, int uy1, float ar, float ag, float ab
 
 // ============================================================ the last pass: bright things glow, the corners fall away
 static float blm[3][QH][QW], blm2[3][QH][QW];
-void fxPost(int y0, int y1) {
+void fxPost(int y0, int y1, int x0, int x1) {
   if (fxLevel < 3) return;
   int q0 = y0 / 4, q1 = y1 / 4;
+  const int qa = x0 / 4, qb = x1 / 4 < QW - 1 ? x1 / 4 : QW - 1;
   const float bk = 0.21f / (1020 - fxBloomFrom);
   rows(q0, q1, [&](int y) {
-    for (int x = 0; x < QW - 1; x++) {
+    for (int x = qa; x < qb; x++) {
       int r = 0, g = 0, b = 0;
       for (int j = 0; j < 4; j += 2) {
         const uint32_t *s = g_frame + (size_t)(y * 4 + j) * FB_W + x * 4;
@@ -676,8 +677,14 @@ void fxPost(int y0, int y1) {
       float k = m > fxBloomFrom ? (m - fxBloomFrom) * bk : 0;
       blm[0][y][x] = r * k; blm[1][y][x] = g * k; blm[2][y][x] = b * k;
     }
-    for (int c = 0; c < 3; c++) blm[c][y][QW - 1] = blm[c][y][QW - 2];
+    if (qb == QW - 1) for (int c = 0; c < 3; c++) blm[c][y][QW - 1] = blm[c][y][QW - 2];
   });
+  if (x0 > 0 || x1 < FB_W)                                    // (a part of the picture: only its own light)
+    for (int y = q0; y < q1; y++) for (int c = 0; c < 3; c++) {
+      memset(blm[c][y], 0, sizeof(float) * qa);
+      memset(blm[c][y] + qb, 0, sizeof(float) * (QW - qb));
+    }
+  const int cut = x0 > 0 || x1 < FB_W ? 0 : 1;
   const int R = 7;
   for (int pass = 0; pass < 2; pass++) {
     rows(q0, q1, [&](int y) {
@@ -711,14 +718,236 @@ void fxPost(int y0, int y1) {
     int q = clampv(y >> 2, q0, q1 - 1), qn = clampv(q + 1, q0, q1 - 1);
     for (int c = 0; c < 3; c++) spreadRow(blm[c][q], blm[c][qn], (y & 3) / 4.0f, 4, m[c]);
     float v = (y - (y0 + y1) / 2) / ((y1 - y0) / 2.0f);
-    int vy = 256 - (int)(30 * v * v * v * v);
+    int vy = 256 - (int)(30 * v * v * v * v) * cut;
     uint32_t *__restrict o = g_frame + (size_t)y * FB_W;
-    for (int x = 0; x < FB_W; x++) {
+    const int *__restrict vv = vx;                          // (its own copies: eight pixels at a time)
+    const float *__restrict mr = m[0], *__restrict mg = m[1], *__restrict mb = m[2];
+    const int c1 = cut, xe = x1;
+    for (int x = x0; x < xe; x++) {
       uint32_t p = o[x];
-      int k = vy - vx[x];
-      int r = (((int)(p & 255) * k) >> 8) + (int)(m[0][x] * 1.25f), g = (((int)((p >> 8) & 255) * k) >> 8) + (int)(m[1][x] * 1.25f),
-          b = (((int)((p >> 16) & 255) * k) >> 8) + (int)(m[2][x] * 1.25f);
-      o[x] = rgba(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+      int k = vy - vv[x] * c1;
+      int r = (((int)(p & 255) * k) >> 8) + (int)(mr[x] * 1.25f), g = (((int)((p >> 8) & 255) * k) >> 8) + (int)(mg[x] * 1.25f),
+          b = (((int)((p >> 16) & 255) * k) >> 8) + (int)(mb[x] * 1.25f);
+      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; b = b > 255 ? 255 : b;
+      o[x] = 0xff000000u | (uint32_t)b << 16 | (uint32_t)g << 8 | (uint32_t)r;
+    }
+  });
+}
+
+// ============================================================ fire and smoke
+static float pfE[3][QH][QW], pfS[3][QH][QW], pfA[QH][QW];     // light; smoke (its colour already times how thick); how thick
+static int pfL[QH], pfR[QH];                                  // the part of each row in use (cells)
+void fxPuffsClear() {
+  for (int j = 0; j < QH; j++) {
+    int l = pfL[j], n = (pfR[j] - l) * (int)sizeof(float);
+    if (n > 0) {
+      for (int c = 0; c < 3; c++) { memset(pfE[c][j] + l, 0, n); memset(pfS[c][j] + l, 0, n); }
+      memset(pfA[j] + l, 0, n);
+    }
+    pfL[j] = QW;
+    pfR[j] = 0;
+  }
+}
+static inline void pfUse(int j, int x0, int x1) { if (x0 < pfL[j]) pfL[j] = x0; if (x1 > pfR[j]) pfR[j] = x1; }
+// (the cells of a round puff on a row; false: none)
+static inline bool pfSpan(float x, float r, float dy, int &x0, int &x1) {
+  float h = r * r - dy * dy;
+  if (h <= 0) return false;
+  h = sqrtf(h);
+  x0 = clampv((int)(x - h), 0, QW);
+  x1 = clampv((int)(x + h) + 1, 0, QW);
+  return x1 > x0;
+}
+void fxPuffGlow(float x, float y, float r, float cr, float cg, float cb, float a) {
+  x *= 0.25f; y *= 0.25f; r *= 0.25f;
+  if (r < 0.6f || a <= 0) return;
+  int y0 = clampv((int)(y - r), 0, QH), y1 = clampv((int)(y + r) + 1, 0, QH);
+  float ir = 1 / (r * r);
+  for (int j = y0; j < y1; j++) {
+    float *__restrict er = pfE[0][j], *__restrict eg = pfE[1][j], *__restrict eb = pfE[2][j];
+    float dy = j - y;
+    int x0, x1;
+    if (!pfSpan(x, r, dy, x0, x1)) continue;
+    pfUse(j, x0, x1);
+    for (int i = x0; i < x1; i++) {
+      float dx = i - x, k = 1 - (dx * dx + dy * dy) * ir;
+      k = k > 0 ? k * k * a : 0;
+      er[i] += cr * k; eg[i] += cg * k; eb[i] += cb * k;
+    }
+  }
+}
+void fxPuffSmoke(float x, float y, float r, float cr, float cg, float cb, float a) {
+  x *= 0.25f; y *= 0.25f; r *= 0.25f;
+  if (r < 0.6f || a <= 0) return;
+  int y0 = clampv((int)(y - r), 0, QH), y1 = clampv((int)(y + r) + 1, 0, QH);
+  float ir = 1 / (r * r);
+  for (int j = y0; j < y1; j++) {
+    float *__restrict er = pfE[0][j], *__restrict eg = pfE[1][j], *__restrict eb = pfE[2][j];
+    float *__restrict sr = pfS[0][j], *__restrict sg = pfS[1][j], *__restrict sb = pfS[2][j], *__restrict sa = pfA[j];
+    float dy = j - y, l = 1.12f - dy / r * 0.22f, lr = cr * l, lg = cg * l, lb = cb * l;   // (lighter on top)
+    int x0, x1;
+    if (!pfSpan(x, r, dy, x0, x1)) continue;
+    pfUse(j, x0, x1);
+    for (int i = x0; i < x1; i++) {
+      float dx = i - x, k = 1 - (dx * dx + dy * dy) * ir;
+      k = k > 0 ? k * 1.7f : 0;
+      k = (k < 1 ? k : 1) * a;
+      float q = 1 - k;
+      sr[i] = sr[i] * q + lr * k; sg[i] = sg[i] * q + lg * k; sb[i] = sb[i] * q + lb * k;
+      sa[i] = sa[i] * q + k;
+      q = 1 - k * 0.85f;
+      er[i] *= q; eg[i] *= q; eb[i] *= q;
+    }
+  }
+}
+void fxPuffJet(float x, float y, float ux, float uy, float len, float w0, float w1, float t, float heat) {
+  x *= 0.25f; y *= 0.25f; len *= 0.25f; w0 *= 0.25f; w1 *= 0.25f;
+  if (len < 1) return;
+  float m = (w0 > w1 ? w0 : w1) * 1.6f + 1, ex = x + ux * len, ey = y + uy * len;
+  int x0 = clampv((int)(fminf(x, ex) - m), 0, QW), x1 = clampv((int)(fmaxf(x, ex) + m) + 1, 0, QW);
+  int y0 = clampv((int)(fminf(y, ey) - m), 0, QH), y1 = clampv((int)(fmaxf(y, ey) + m) + 1, 0, QH);
+  if (x1 <= x0) return;
+  const float il = 1 / len, sc = 22 / (w0 + 2);
+  const int run = (int)(t * 900);
+  for (int j = y0; j < y1; j++) pfUse(j, x0, x1);
+  rows(y0, y1, [&](int j) {
+    for (int i = x0; i < x1; i++) {
+      float dx = i - x, dy = j - y, s = (dx * ux + dy * uy) * il;
+      if (s < 0 || s > 1) continue;
+      float side = dx * uy - dy * ux, v = side / (w0 + (w1 - w0) * s);
+      if (fabsf(v) > 1.85f) continue;
+      float n = (fxN((int)(side * sc + 300), (int)(s * len * sc * 0.5f) - run) - 128) * (1 / 128.0f), n2 = (fxN((int)(side * sc * 2.3f), (int)(s * len * sc) - run * 2 + 99) - 128) * (1 / 128.0f);
+      float d = fabsf(v) + (n * 0.55f + n2 * 0.30f) * (0.15f + 0.85f * s), k = 1 - d;
+      if (k <= 0) continue;
+      float T = k * 1.9f * (1 - s * 0.72f) * heat;
+      float r = T * 2.1f, g = T * T * 0.95f, b = T * T * T * T * 0.42f;
+      r = r > 1.05f ? 1.05f : r; g = g > 0.98f ? 0.98f : g; b = b > 0.92f ? 0.92f : b;
+      float str = 1 + (n * 0.22f + n2 * 0.16f) * (0.4f + s);   // (streaks running down it)
+      r *= str; g *= str; b *= str;
+      float o = fminf(1.0f, k * 4) * fminf(1.0f, (1 - s) * 4);
+      pfE[0][j][i] += 255 * r * o; pfE[1][j][i] += 235 * g * o; pfE[2][j][i] += 215 * b * o;
+      float q = 1 - 0.7f * o * fminf(1.0f, T);                 // (you can't see through a flame)
+      pfS[0][j][i] *= q; pfS[1][j][i] *= q; pfS[2][j][i] *= q;
+      pfA[j][i] = pfA[j][i] * q + (1 - q);
+    }
+  });
+}
+void fxPuffsDraw(int x0, int y0, int x1, int y1, float t, float grain) {
+  x0 = clampv(x0, 0, FB_W); x1 = clampv(x1, 0, FB_W);
+  const int up = (int)(t * 46), over = (int)(t * 17);
+  rows(clampv(y0, 0, FB_H), clampv(y1, 0, FB_H), [&](int y) {
+    int q = y >> 2, qn = q + 1 < QH ? q + 1 : q;
+    int l = pfL[q] < pfL[qn] ? pfL[q] : pfL[qn], h = pfR[q] > pfR[qn] ? pfR[q] : pfR[qn];
+    if (h <= l) return;
+    int xa = (l - 1) * 4, xb = (h + 1) * 4;
+    xa = xa < x0 ? x0 & ~3 : xa;
+    xb = xb > x1 ? x1 : xb;
+    const int n = xb - xa;
+    if (n <= 0) return;
+    float m[7][FB_W + 8], gn[FB_W + 8];
+    const float f = (y & 3) / 4.0f;
+    for (int c = 0; c < 7; c++) {
+      const float *a = c < 3 ? pfE[c][q] : c < 6 ? pfS[c - 3][q] : pfA[q], *b = c < 3 ? pfE[c][qn] : c < 6 ? pfS[c - 3][qn] : pfA[qn];
+      a += xa >> 2; b += xa >> 2;
+      float *__restrict o = m[c];
+      const int cells = (n + 3) >> 2;
+      float v0 = a[0] + (b[0] - a[0]) * f;
+      for (int i = 0; i < cells; i++) {
+        int e = (xa >> 2) + i + 1 < QW ? i + 1 : i;
+        float v1 = a[e] + (b[e] - a[e]) * f, dv = (v1 - v0) * 0.25f;
+        o[i * 4] = v0; o[i * 4 + 1] = v0 + dv; o[i * 4 + 2] = v0 + dv * 2; o[i * 4 + 3] = v0 + dv * 3;
+        v0 = v1;
+      }
+    }
+    if (grain > 0) {
+      const uint8_t *na = fxNoise + (((y + up) & 511) << 9), *nb = fxNoise + ((((y >> 1) + up / 2) & 511) << 9);
+      for (int i = 0; i < n; i += 2) {
+        float v = nb[(((xa + i) >> 1) - over) & 511] * 0.55f - 128;
+        gn[i] = (na[(xa + i + over) & 511] * 0.45f + v) * (1 / 128.0f) * grain;
+        gn[i + 1] = (na[(xa + i + 1 + over) & 511] * 0.45f + v) * (1 / 128.0f) * grain;
+      }
+    } else for (int i = 0; i < n; i++) gn[i] = 0;
+    uint32_t *__restrict o = g_frame + (size_t)y * FB_W + xa;
+    const float *__restrict m0 = m[0], *__restrict m1 = m[1], *__restrict m2 = m[2], *__restrict m3 = m[3], *__restrict m4 = m[4], *__restrict m5 = m[5], *__restrict m6 = m[6], *__restrict gr = gn;
+    for (int x = 0; x < n; x++) {
+      uint32_t p = o[x];
+      float A = m6[x], e = A + gr[x] * 0.9f * A * (1.15f - A) * 2.0f;   // (its edges eaten into, its middle whole)
+      e = e < 0 ? 0 : e; e = e > 1 ? 1 : e;
+      float s = e / (A + 0.0001f) * (1 + gr[x] * 0.34f), w = 1 - e;
+      float er = m0[x], eg = m1[x], eb = m2[x], ov = er - 230;   // (hot: past orange to yellow, then white: never green)
+      ov = ov > 0 ? ov : 0;
+      eb += ov * 0.16f; eg += ov * 0.22f;
+      float lr = er < 255 ? er : 255, lb = eb < 255 ? eb : 255, lim = lr * 0.64f + lb * 0.50f;
+      eg = eg > lim ? lim : eg;
+      float r = (float)(int)(p & 255) * w + m3[x] * s + er, g = (float)(int)((p >> 8) & 255) * w + m4[x] * s + eg, bb = (float)(int)((p >> 16) & 255) * w + m5[x] * s + eb;
+      r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; bb = bb > 255 ? 255 : bb;
+      o[x] = 0xff000000u | (uint32_t)(int)bb << 16 | (uint32_t)(int)g << 8 | (uint32_t)(int)r;
+    }
+  });
+}
+void fxMix(const uint32_t *a, const uint32_t *b, float k, int x0, int y0, int x1, int y1) {
+  const int w = clampv((int)(k * 256), 0, 256);
+  rows(clampv(y0, 0, FB_H), clampv(y1, 0, FB_H), [&](int y) {
+    const uint32_t *__restrict p = a + (size_t)y * FB_W, *__restrict q = b + (size_t)y * FB_W;
+    uint32_t *__restrict o = g_frame + (size_t)y * FB_W;
+    const int xe = x1;                                      // (its own copies, so the compiler does eight at a time)
+    const uint32_t u = (uint32_t)w, v = 256 - u;
+    for (int x = x0; x < xe; x++) {
+      uint32_t rb = ((p[x] & 0xFF00FF) * v + (q[x] & 0xFF00FF) * u) >> 8 & 0xFF00FF, g = ((p[x] & 0x00FF00) * v + (q[x] & 0x00FF00) * u) >> 8 & 0x00FF00;
+      o[x] = 0xff000000u | rb | g;
+    }
+  });
+}
+void fxMixRound(const uint32_t *a, const uint32_t *b, float cx, float cy, float rad, float edge, float bright, int x0, int y0, int x1, int y1) {
+  const int mul = (int)(256 * (1 + bright * 1.6f)), ar = (int)(bright * 110), ag = (int)(bright * 80), ab = (int)(bright * 40);
+  rows(clampv(y0, 0, FB_H), clampv(y1, 0, FB_H), [&](int y) {
+    const uint32_t *__restrict p = a + (size_t)y * FB_W, *__restrict q = b + (size_t)y * FB_W;
+    uint32_t *__restrict o = g_frame + (size_t)y * FB_W;
+    // (along the row: a, a into b, b, b into a, a)
+    const float dy = y - cy, half = rad > fabsf(dy) ? sqrtf(rad * rad - dy * dy) : 0;
+    const int c0 = clampv((int)(cx - half), x0, x1), c1 = clampv((int)(cx - half + edge) + 1, c0, x1), c2 = clampv((int)(cx + half - edge), c1, x1), c3 = clampv((int)(cx + half) + 1, c2, x1);
+    auto part = [&](int xa, int xb, bool mix) {
+      if (!mix && bright <= 0) { memcpy(o + xa, p + xa, (size_t)(xb - xa) * 4); return; }
+      for (int x = xa; x < xb; x++) {
+        int r = ((int)(p[x] & 255) * mul >> 8) + ar, g = ((int)(p[x] >> 8 & 255) * mul >> 8) + ag, bb = ((int)(p[x] >> 16 & 255) * mul >> 8) + ab;
+        r = r > 255 ? 255 : r; g = g > 255 ? 255 : g; bb = bb > 255 ? 255 : bb;
+        if (mix) {
+          float d = (half - fabsf(x - cx)) / edge;
+          int w = (int)((d < 0 ? 0 : (d > 1 ? 1 : d)) * 256);
+          r += ((int)(q[x] & 255) - r) * w >> 8; g += ((int)(q[x] >> 8 & 255) - g) * w >> 8; bb += ((int)(q[x] >> 16 & 255) - bb) * w >> 8;
+        }
+        o[x] = 0xff000000u | (uint32_t)bb << 16 | (uint32_t)g << 8 | (uint32_t)r;
+      }
+    };
+    if (c0 > x0) part(x0, c0, false);
+    part(c0, c1, true);
+    memcpy(o + c1, q + c1, (size_t)(c2 - c1) * 4);
+    part(c2, c3, true);
+    if (x1 > c3) part(c3, x1, false);
+  });
+}
+void fxDarken(float k, float warm) {                       // (warm: what's bright goes to a deep orange, not to grey)
+  const int w = clampv((int)(k * 256), 0, 256), wg = (int)(warm * 0.34f * 256), wb = (int)(warm * 0.66f * 256);
+  rows(0, FB_H, [&](int y) {
+    uint32_t *__restrict o = g_frame + (size_t)y * FB_W;
+    const int m = w, mg = wg, mb = wb;
+    for (int x = 0; x < FB_W; x++) {
+      int r = o[x] & 255, g = o[x] >> 8 & 255, b = o[x] >> 16 & 255, h = r * r >> 8;
+      g -= g * (h * mg >> 8) >> 8; b -= b * (h * mb >> 8) >> 8;
+      o[x] = 0xff000000u | (uint32_t)(b * m >> 8) << 16 | (uint32_t)(g * m >> 8) << 8 | (uint32_t)(r * m >> 8);
+    }
+  });
+}
+void fxStain(const uint8_t *m, int x0, int y0, int w, int h, float r, float g, float b) {   // light laid over the picture, m saying how much
+  const int kr = (int)r, kg = (int)g, kb = (int)b;
+  rows(y0, y0 + h, [&](int y) {
+    const uint8_t *__restrict a = m + (size_t)(y - y0) * w;
+    uint32_t *__restrict o = g_frame + (size_t)y * FB_W + x0;
+    const int n = w, cr = kr, cg = kg, cb = kb;
+    for (int x = 0; x < n; x++) {
+      int k = a[x], pr = o[x] & 255, pg = o[x] >> 8 & 255, pb = o[x] >> 16 & 255;
+      pr += (cr * k >> 8) * (255 - pr) >> 8; pg += (cg * k >> 8) * (255 - pg) >> 8; pb += (cb * k >> 8) * (255 - pb) >> 8;
+      o[x] = 0xff000000u | (uint32_t)pb << 16 | (uint32_t)pg << 8 | (uint32_t)pr;
     }
   });
 }
