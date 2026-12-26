@@ -13,6 +13,7 @@ uint8_t fxGloss[FB_W * FB_H];
 uint8_t fxNoise[512 * 512];
 bool fxOn = true;
 int fxLevel = 3;
+int fxBloomFrom = 850;
 
 static uint32_t albedo[FB_W * FB_H];         // the room as painted, before the lamps
 static int8_t nrm[FB_W * FB_H * 2];          // which way each pixel faces (x, y)
@@ -443,35 +444,40 @@ void fxFanRays(float cx, float cy, float r, float reach, float spin, int blades,
 
 // ============================================================ him
 static int abx0, aby0, abx1, aby1;                           // the box round him (pixels)
-static uint8_t agSoft[420 * 420], agWide[420 * 420];
-static uint32_t agCopy[420 * 420];
+#define AW 640                                                // (a big soldier fits)
+#define AH 640
+static uint8_t agSoft[AW * AH], agWide[AW * AH];
+static uint32_t agCopy[AW * AH];
 uint8_t *fxMask() { return agMask; }
-void fxAgentBox(float x, float feet) {
-  abx0 = clampv((int)(x * UNIT_K) - 200, 0, FB_W - 1);
-  abx1 = clampv((int)(x * UNIT_K) + 200, 0, FB_W - 1);
-  aby0 = clampv((int)(feet * UNIT_K) - 320, 0, FB_H - 1);
-  aby1 = clampv((int)(feet * UNIT_K) + 60, 0, FB_H - 1);
+void fxAgentBox(float x, float feet, float half, float up, float down) {
+  half = fminf(half, 208);
+  up = fminf(up, 360);
+  down = fminf(down, 60);
+  abx0 = clampv((int)((x - half) * UNIT_K), 0, FB_W - 1);
+  abx1 = clampv((int)((x + half) * UNIT_K), 0, FB_W - 1);
+  aby0 = clampv((int)((feet - up) * UNIT_K), 0, FB_H - 1);
+  aby1 = clampv((int)((feet + down) * UNIT_K), 0, FB_H - 1);
   for (int y = aby0; y <= aby1; y++) memset(agMask + (size_t)y * FB_W + abx0, 0, abx1 - abx0 + 1);
 }
 static void blurMask(uint8_t *out, int r) {                  // his outline, blurred (a box each way)
-  static uint8_t tmp[420 * 420];
+  static uint8_t tmp[AW * AH];
   int w = abx1 - abx0 + 1, h = aby1 - aby0 + 1, d = 2 * r + 1;
   for (int y = 0; y < h; y++) {
     const uint8_t *s = agMask + (size_t)(y + aby0) * FB_W + abx0;
     int a = 0;
     for (int x = 0; x <= r && x < w; x++) a += s[x];
     for (int x = 0; x < w; x++) {
-      tmp[y * 420 + x] = (uint8_t)(a / d);
+      tmp[y * AW + x] = (uint8_t)(a / d);
       a += (x + r + 1 < w ? s[x + r + 1] : 0) - (x - r >= 0 ? s[x - r] : 0);
     }
   }
-  static int col[420];
+  static int col[AW];
   memset(col, 0, sizeof(col));
-  for (int y = 0; y <= r && y < h; y++) for (int x = 0; x < w; x++) col[x] += tmp[y * 420 + x];
+  for (int y = 0; y <= r && y < h; y++) for (int x = 0; x < w; x++) col[x] += tmp[y * AW + x];
   for (int y = 0; y < h; y++) {
-    for (int x = 0; x < w; x++) out[y * 420 + x] = (uint8_t)(col[x] / d);
-    if (y + r + 1 < h) for (int x = 0; x < w; x++) col[x] += tmp[(y + r + 1) * 420 + x];
-    if (y - r >= 0) for (int x = 0; x < w; x++) col[x] -= tmp[(y - r) * 420 + x];
+    for (int x = 0; x < w; x++) out[y * AW + x] = (uint8_t)(col[x] / d);
+    if (y + r + 1 < h) for (int x = 0; x < w; x++) col[x] += tmp[(y + r + 1) * AW + x];
+    if (y - r >= 0) for (int x = 0; x < w; x++) col[x] -= tmp[(y - r) * AW + x];
   }
 }
 void fxAgentShadow(float dx, float dy, float a) {            // on what is behind him, dx, dy (pixels) away
@@ -481,7 +487,7 @@ void fxAgentShadow(float dx, float dy, float a) {            // on what is behin
     int fy = y + aby0 + oy;
     if (fy < 60 || fy >= FB_H) continue;
     for (int x = 0; x < w; x++) {
-      int m = agWide[y * 420 + x], fx = x + abx0 + ox;
+      int m = agWide[y * AW + x], fx = x + abx0 + ox;
       if (!m || fx < 0 || fx >= FB_W) continue;
       size_t i = (size_t)fy * FB_W + fx;
       int k = 256 - (int)(m * a);
@@ -492,26 +498,26 @@ void fxAgentShadow(float dx, float dy, float a) {            // on what is behin
 }
 // He is drawn: shade him. His blurred outline says which way each part of him faces; the light on that side is
 // brighter, the far side falls away, and a thin bright rim where the light catches his edge
-void fxAgentShade(const float *e, const float *d, const FxLight *ls, int n, bool mirror) {
+void fxAgentShade(const float *e, const float *d, const FxLight *ls, int n, bool mirror, bool lampOnHim) {
   blurMask(agSoft, 6);
   int w = abx1 - abx0 + 1, h = aby1 - aby0 + 1;
   if (mirror)
-    for (int y = 0; y < h; y++) memcpy(agCopy + y * 420, g_frame + (size_t)(y + aby0) * FB_W + abx0, w * 4);
+    for (int y = 0; y < h; y++) memcpy(agCopy + y * AW, g_frame + (size_t)(y + aby0) * FB_W + abx0, w * 4);
   float dl = sqrtf(d[0] * d[0] + d[1] * d[1]) + 0.001f, ux = d[0] / dl, uy = d[1] / dl, dk = fminf(1.0f, dl);
   for (int y = 1; y < h - 1; y++) {
     uint32_t *o = g_frame + (size_t)(y + aby0) * FB_W + abx0;
-    const uint8_t *m = agMask + (size_t)(y + aby0) * FB_W + abx0, *s = agSoft + y * 420;
+    const uint8_t *m = agMask + (size_t)(y + aby0) * FB_W + abx0, *s = agSoft + y * AW;
     for (int x = 1; x < w - 1; x++) {
       if (!m[x]) {
         if (mirror && x > 26 && agMask[(size_t)(y + aby0) * FB_W + abx0 + x - 22]) {   // his reflection in the steel behind
-          uint32_t q = agCopy[y * 420 + x - 22], q2 = agCopy[y * 420 + x - 25], p = o[x];
+          uint32_t q = agCopy[y * AW + x - 22], q2 = agCopy[y * AW + x - 25], p = o[x];
           int k = 34;
           auto mix = [&](int sft) { int a = (((q >> sft) & 255) + ((q2 >> sft) & 255)) / 2 + 20, b = (p >> sft) & 255; return b + (((a - b) * k) >> 8); };
           o[x] = rgba(mix(0), mix(8), mix(16));
         }
         continue;
       }
-      float gx = (s[x - 1] - s[x + 1]) * 0.060f, gy = (s[x - 420] - s[x + 420]) * 0.060f;   // out from his middle
+      float gx = (s[x - 1] - s[x + 1]) * 0.060f, gy = (s[x - AW] - s[x + AW]) * 0.060f;   // out from his middle
       float side = (gx * ux + gy * uy) * dk;
       float f = 0.80f + side * 0.75f - gy * 0.10f;
       f = f < 0.34f ? 0.34f : (f > 1.7f ? 1.7f : f);
@@ -528,8 +534,10 @@ void fxAgentShade(const float *e, const float *d, const FxLight *ls, int n, bool
         ar += ls[i].cr * rk; ag += ls[i].cg * rk; ab += ls[i].cb * rk;
       }
       uint32_t p = o[x];
-      if ((int)((p >> 8) & 255) > 225) continue;              // (his goggles' lamp shines by itself)
-      o[x] = rgba(i255((int)((p & 255) * lr + ar)), i255((int)(((p >> 8) & 255) * lg + ag)), i255((int)(((p >> 16) & 255) * lb + ab)));
+      if (lampOnHim && (int)((p >> 8) & 255) > 225) continue; // (his goggles' lamp shines by itself)
+      float r = (p & 255) * lr + ar, g = ((p >> 8) & 255) * lg + ag, b = ((p >> 16) & 255) * lb + ab;
+      ease(r, g, b);
+      o[x] = rgba(i255((int)r), i255((int)g), i255((int)b));
     }
   }
 }
@@ -604,7 +612,7 @@ void fxShaftLightAt(float x, float y, float *e, float *d) {
 }
 
 // ============================================================ reflections: the picture above y0, upside down in the strip below it
-void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_t tag, float t) {
+void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_t tag, float t, bool puddles) {
   if (y0 < 0 || y0 >= FB_H) return;
   if (y1 > FB_H) y1 = FB_H;
   x0 = clampv(x0, 0, FB_W);
@@ -614,14 +622,14 @@ void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_
     float fade = 1 - (y - y0) / (float)(y1 - y0);
     int sy = y0 - up;
     if (sy < 62) return;
-    float rip = sinf(y * 0.9f + t * 2.3f) * 1.6f + sinf(y * 0.37f - t * 1.7f) * 2.2f;
+    float rip = !puddles ? 0 : sinf(y * 0.9f + t * 2.3f) * 1.6f + sinf(y * 0.37f - t * 1.7f) * 2.2f;
     const uint32_t *s = g_frame + (size_t)sy * FB_W, *s2 = g_frame + (size_t)(sy - 2 > 60 ? sy - 2 : sy) * FB_W;
     uint32_t *o = g_frame + (size_t)y * FB_W;
     const uint8_t *tg = fxTag + (size_t)y * FB_W;
     for (int x = x0; x < x1; x++) {
       if (tg[x] != tag) continue;
       int wet = fxNoise[(((y * 3) & 511) << 9) | ((x >> 1) & 511)];                       // puddles here and there
-      float w = 0.35f + f01((wet - 118) * (1 / 40.0f)) * 0.65f;
+      float w = puddles ? 0.35f + f01((wet - 118) * (1 / 40.0f)) * 0.65f : 0.62f;
       int k = (int)(a * w * (0.35f + 0.65f * fade) * 256);
       int sx = clampv(x + (int)rip, 0, FB_W - 1), sx2 = clampv(sx + 2, 0, FB_W - 1);
       uint32_t p = o[x], q = s[sx], q2 = s2[sx2];
@@ -631,11 +639,32 @@ void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_
   });
 }
 
+// Something drawn afresh each frame in front of a lit room (a counter): the room's light on it
+void fxLitPatch(int ux0, int uy0, int ux1, int uy1, float ar, float ag, float ab) {
+  int x0 = clampv((int)(ux0 * UNIT_K), 0, FB_W), x1 = clampv((int)(ux1 * UNIT_K), 0, FB_W);
+  rows(clampv((int)(uy0 * UNIT_K), 0, FB_H), clampv((int)(uy1 * UNIT_K), 0, FB_H), [&](int y) {
+    float m[3][FB_W];
+    int c = y >> 3;
+    for (int k = 0; k < 3; k++) spreadRow(lmap[k][c], lmap[k][c + 1 < LH ? c + 1 : c], (y & 7) / 8.0f, 8, m[k]);
+    uint32_t *o = g_frame + (size_t)y * FB_W;
+    uint8_t *t = agMask + (size_t)y * FB_W;
+    for (int x = x0; x < x1; x++) {
+      if (!t[x]) continue;
+      t[x] = 0;
+      uint32_t p = o[x];
+      float r = (p & 255) * (ar + m[0][x]), g = ((p >> 8) & 255) * (ag + m[1][x]), b = ((p >> 16) & 255) * (ab + m[2][x]);
+      ease(r, g, b);
+      o[x] = rgba((int)r, (int)g, (int)b);
+    }
+  });
+}
+
 // ============================================================ the last pass: bright things glow, the corners fall away
 static float blm[3][QH][QW], blm2[3][QH][QW];
 void fxPost(int y0, int y1) {
   if (fxLevel < 3) return;
   int q0 = y0 / 4, q1 = y1 / 4;
+  const float bk = 0.21f / (1020 - fxBloomFrom);
   rows(q0, q1, [&](int y) {
     for (int x = 0; x < QW - 1; x++) {
       int r = 0, g = 0, b = 0;
@@ -644,7 +673,7 @@ void fxPost(int y0, int y1) {
         for (int i = 0; i < 4; i += 2) { r += s[i] & 255; g += (s[i] >> 8) & 255; b += (s[i] >> 16) & 255; }
       }
       int m = r > g ? (r > b ? r : b) : (g > b ? g : b);      // (0..1020)
-      float k = m > 850 ? (m - 850) * (1 / 170.0f) * 0.21f : 0;
+      float k = m > fxBloomFrom ? (m - fxBloomFrom) * bk : 0;
       blm[0][y][x] = r * k; blm[1][y][x] = g * k; blm[2][y][x] = b * k;
     }
     for (int c = 0; c < 3; c++) blm[c][y][QW - 1] = blm[c][y][QW - 2];

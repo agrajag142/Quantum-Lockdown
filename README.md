@@ -1,7 +1,7 @@
 # QUANTUM LOCKDOWN for the PS5
 
 A new full-screen game in the style of Impossible Mission, built from
-NUCLEAR MISSION's parts. Version 094: a title screen, the lift shafts, four
+NUCLEAR MISSION's parts. Version 095: a title screen, the lift shafts, four
 room designs (four levels each), a new layout of the complex every game,
 equipment to search, the score, health, first aid kits, a 15 minute
 countdown, the lift area's panel with its mini map, music and sound, things
@@ -68,6 +68,32 @@ lights, reflections and bloom every frame, shared out between 6 threads (the
 drawing thread does it all if the others don't run). If the picture stays
 under 50 frames a second for 2 seconds, it drops the bloom and the fan's
 beams, then the moving lights and reflections (`fxPace`).
+
+## Stage 2's graphics: ENHANCED (version 095)
+
+The same lighting engine (above) for the lab (`lab_look.h`: walls and lamps;
+`lab_lights.h`: what moves). Where stage 1 is a ruin, the lab is new and clean.
+Same setting (GRAPHICS: ENHANCED / CLASSIC); only the picture has changed.
+
+- **Every room its own mood** (`labTone`): glossy panelled walls with a strip of
+  light along them in the room's colour (teal in the medical bay, blue in
+  security, violet in the quantum labs, warm in Dr. Voss's office...), light
+  panels in the ceiling, shadows under the decks, and a floor polished like
+  glass, everything mirrored in it.
+- **What glows lights the room**: the clones' and Subject X's tanks, the QX-9's
+  blue spotlight and the FX-5's orange, the quantum computer's core, the
+  ovens, the toxic puddle and its drips, Quantum Lab 2's sparks, the self
+  destruct alarm, the store room's robots, the drone, gunfire, flames.
+- **People** are shaded like him, with a shadow on the wall behind them; the
+  counters in front of them are lit too.
+- **Lift areas**: the building's great well behind the walkways, its lit windows
+  sliding by slower than the lift; see-through glass rails, brushed steel
+  ducts, a light running along each deck's edge.
+- **Lift D's security zones**: real pools of light, lamps on the pillars, the
+  desks' screens, a torch beam ahead of him, sweeping red beacons, light from
+  shots, missiles and explosions.
+- **The launch bay and the escape**: the burning jets, hot pad and turning
+  beacons light the bay; the cut scenes' office and bay are lit the same way.
 
 ## The complex
 

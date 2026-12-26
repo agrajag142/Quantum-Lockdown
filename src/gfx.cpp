@@ -375,10 +375,10 @@ void glowDisc(float cx, float cy, float r, int cr, int cg, int cb, float a) {
     for (int x = x0; x <= x1; x++) {
       float ex = x + 0.5f - pcx;
       float k = 1.0f - (ex * ex + dy * dy) * inv;
-      if (k <= 0) continue;
+      k = k < 0 ? 0 : k;                                     // (no branches: it's done 8 pixels at a time)
       int m = (int)(k * k * a * 256);
       uint32_t p = row[x];
-      int pr8 = (p & 255) + ((cr * m) >> 8), pg8 = ((p >> 8) & 255) + ((cg * m) >> 8), pb8 = ((p >> 16) & 255) + ((cb * m) >> 8);
+      int pr8 = (int)(p & 255) + ((cr * m) >> 8), pg8 = (int)((p >> 8) & 255) + ((cg * m) >> 8), pb8 = (int)((p >> 16) & 255) + ((cb * m) >> 8);
       row[x] = rgba(pr8 > 255 ? 255 : pr8, pg8 > 255 ? 255 : pg8, pb8 > 255 ? 255 : pb8);
     }
   }
@@ -456,6 +456,8 @@ void drawVectorText(const char *text, float cx, float cy, float size, uint16_t c
 
 // The same with a chosen stroke width (units); wide strokes get round joints
 void drawVectorTextW(const char *text, float cx, float cy, float size, uint16_t c, float w) {
+  uint8_t *tagWas = gfxTag;
+  if (!gfxMaskOnly) gfxTag = nullptr;   // (words are painted on what is there: they take its surface)
   int n = (int)strlen(text);
   int units = n > 0 ? n * 6 - 2 : 0;
   for (int i = 0; i < n; i++) {
@@ -480,6 +482,7 @@ void drawVectorTextW(const char *text, float cx, float cy, float size, uint16_t 
       penDown = true;
     }
   }
+  gfxTag = tagWas;
 }
 
 // ============================================================ the agent

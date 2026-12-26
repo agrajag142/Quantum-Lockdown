@@ -43,7 +43,7 @@
 #include <string.h>
 
 // ============================================================ settings
-#define GAME_VERSION      "094"
+#define GAME_VERSION      "095"
 #define COLS              9        // columns of rooms across...
 #define ROWS              6        // ...rows down...
 #define ROOM_COUNT        30       // ...and the rooms in them
@@ -3704,7 +3704,8 @@ static void labStripe(int x0, int x1, int y0, int y1) {
 // A glass rail: steel posts, glass panels, a chrome top rail (fy: the floor it stands on)
 static void labRail(int x0, int x1, int fy) {
   uint16_t glass = rgb565(204, 226, 234), sheen = rgb565(236, 246, 250), post = rgb565(150, 156, 166), chrome = rgb565(222, 226, 232);
-  fillRect(x0, fy - 46, x1, fy - 4, glass);
+  if (gfxTag == fxTag) blendRect(x0, fy - 46, x1, fy - 4, 150, 205, 235, 0.34f);   // (ENHANCED: see-through)
+  else fillRect(x0, fy - 46, x1, fy - 4, glass);
   for (int x = x0 + 10; x < x1 - 10; x += 75) {
     drawLine(x + 8, fy - 8, x + 30, fy - 44, sheen, true);
     drawLine(x + 20, fy - 8, x + 34, fy - 30, sheen, false);
@@ -3774,7 +3775,10 @@ static void paintLabSide(bool right, int doorY, bool door) {
   fillRect(x0, top - 12, x1, top - 1, rgb565(180, 186, 194));
   int lx = right ? SCREEN_W - 36 : 6, ly = top - 34;
   fillRect(lx, ly, lx + 30, ly + 16, rgb565(20, 60, 30));
+  uint8_t tv = gfxTagVal;
+  gfxTagVal = TAG_LAMP;
   fillRect(lx + 3, ly + 3, lx + 27, ly + 13, rgb565(60, 220, 110));
+  gfxTagVal = tv;
 }
 
 // ---- the kitchen: cooking on the floor, its stores on the deck above
@@ -5482,6 +5486,8 @@ static void paintQuantumLab1() {
 static const int16_t qlab2Spark[4][2] = { { 476, 352 }, { 858, 330 }, { 690, 548 }, { 985, 575 } };   // the cables' ends, the glove box, the terminal
 
 static void paintScorch(int x, int y, int r) {   // soot: a ragged cloud, darker in the middle
+  uint8_t tv = gfxTagVal;
+  gfxTagVal = TAG_WALL;                      // (on the wall, not in front of it)
   uint32_t h = (uint32_t)(x * 7919 + y * 104729);
   for (int k = 0; k < 4; k++) {
     int v = 206 - k * 26, n = 10 - k;
@@ -5492,6 +5498,7 @@ static void paintScorch(int x, int y, int r) {   // soot: a ragged cloud, darker
       fillCircle(x + (int)(cosf(a) * d * 1.3f), y + (int)(sinf(a) * d * 0.8f), (int)(rad * (0.7f + ((h >> 4) % 60) / 100.0f)), rgb565(v, v, v + 2));
     }
   }
+  gfxTagVal = tv;
 }
 
 static void paintBrokenPit(int x0, int x1) {
@@ -5836,6 +5843,7 @@ static void paintBossDecor(bool front) {
 }
 
 // A stage 2 room: white walls, the duct and stripe along the top; then what is in it (the kitchen; the rest empty for now)
+static void labWallHD(int kind);
 static void paintLabRoom() {
   int idx = curRoom;
   fillRect(0, HUD_H, SCREEN_W - 1, CEIL_Y - 1, rgb565(214, 218, 224));
@@ -5846,6 +5854,8 @@ static void paintLabRoom() {
   if (s2Kind[idx] == LK_SERVER) serverWall(0, SCREEN_W - 1, CEIL_Y + 61, ROOM_FLOOR_Y - 1);   // (shiny metal, not white tiles)
   else if (s2Kind[idx] == LK_ARMORY || s2Kind[idx] == LK_ARMORY2 || s2Kind[idx] == LK_TEST) armoryWall();   // (dark gunmetal)
   else labWall(0, SCREEN_W - 1, clean ? CEIL_Y + 13 : CEIL_Y + 61, ROOM_FLOOR_Y - 1);
+  gfxTagVal = TAG_THING;
+  labWallHD(s2Kind[idx]);                     // (ENHANCED: the wall's surface, its lights)
   if (s2Kind[idx] == LK_CLONE) {
     paintCloneLab();
   } else if (s2Kind[idx] == LK_SOLDIER) {
@@ -5890,6 +5900,7 @@ static void paintLabRoom() {
     drawVectorText(b, SCREEN_W / 2, 346, 2.2f, rgb565(110, 120, 140), false);
   }
   for (int i = 0; i < liftCount; i++) {        // a lift pad's shaft: a glass tube in a white frame
+    gfxTagVal = TAG_SHAFT;
     const Lift &l = lifts[i];
     int top = shaftTop(l), bottom = l.stops[l.stopCount - 1];
     fillRect(l.x0, top, l.x1 - 1, bottom - 1, rgb565(184, 206, 218));
@@ -5903,10 +5914,13 @@ static void paintLabRoom() {
       fillRect(l.x1, l.stops[k] - 2, l.x1 + 5, l.stops[k] + 2, rgb565(200, 30, 30));
     }
   }
+  gfxTagVal = TAG_FLOOR;
   labFloor(0, SCREEN_W - 1, ROOM_FLOOR_Y, PLAY_Y1);
   if (s2Kind[idx] == LK_HAZARD) paintHazPuddle();
+  gfxTagVal = TAG_PIT;
   if (s2Kind[idx] == LK_QLAB2)                 // (the holes in its floor)
     for (int i = 0; i < pitCount; i++) paintBrokenPit(pits[i][0], pits[i][1]);
+  gfxTagVal = TAG_SIDE;
   paintLabSide(false, doorYL, true);
   paintLabSide(true, doorYR, !rooms[idx].noRightDoor);
   if (s2Kind[idx] == LK_BOSS) paintVossExit(vossDoorOpen ? 1.0f : 0.0f);   // (his secret exit, in the right wall)
@@ -6031,11 +6045,20 @@ static void paintAgeing(int wr, int wg, int wb, const int *ribs) {
 
 static float feetY();
 static bool inCar(float x);
+static bool fxSceneLit = false;            // (a cut scene's room is lit in roomBg, though we're out on a walkway)
+#define BAY_CONSOLE_LOOK_X 1160
+static void drawEscBeams(int fy);
 #include "stage1_look.h"   // (GRAPHICS: ENHANCED)
+#include "lab_look.h"      // (the same for stage 2)
+#define drawPersonU drawPersonLit         // (from here on, people are lit while fxPeople is set)
 
+static bool arOn();
+static int arenaBaked = -1;                 // (which room, and whether its exit was sealed)
+static bool arenaFlat = false;
 static void paintRoomFlat();
 static void paintRoom() {
   if (!fxRoomOn()) { paintRoomFlat(); return; }
+  if (arOn()) { arenaBaked = -1; return; }   // (from above: its own, lab_lights.h)
   memset(fxTag, TAG_WALL, sizeof(fxTag));
   memset(fxHeight, 0, sizeof(fxHeight));
   memset(fxGloss, 40, sizeof(fxGloss));
@@ -6937,13 +6960,23 @@ static void drawLabDoor(int side, int fy, int cy, int room) {
 
 // The lift area in stage 2: dark space, the shaft, and at each of this lift's levels its walkways
 // (white walls, duct, the stripe, glass rails), doors with card readers, first aid, bins
+static void lightLabShaft();
+static void paintLabAtrium();
 static void drawFoyerGuardAt(int sh, int L, int fy);
 static void paintShaftInside(int top, int bot, int ts, int bs);
 static void drawLabShaft() {
   auto screenY = [](int f) { return (int)lroundf(CAR_FLOOR_Y + (f * LEVEL_GAP - carWorldY)); };
   int ts = topStop(curShaft), bs = bottomStop(curShaft);
-  fillRect(0, HUD_H, SCREEN_W - 1, PANEL_Y - 1, rgb565(14, 16, 22));
-  for (int x = 60; x < SCREEN_W; x += 150) fillRect(x, HUD_H, x + 5, PANEL_Y - 1, rgb565(22, 26, 34));
+  const bool hd = fxShaftOn();
+  if (hd) {
+    memset(fxTag, TAG_BAY, (size_t)(PANEL_Y * UNIT_K) * FB_W);
+    gfxTag = fxTag;
+    gfxTagVal = TAG_BAY;
+    paintLabAtrium();
+  } else {
+    fillRect(0, HUD_H, SCREEN_W - 1, PANEL_Y - 1, rgb565(14, 16, 22));
+    for (int x = 60; x < SCREEN_W; x += 150) fillRect(x, HUD_H, x + 5, PANEL_Y - 1, rgb565(22, 26, 34));
+  }
   int capY = screenY(ts) - CORR_H - 100, pitY = screenY(bs) + 40;
   // the shaft: steel rails down a dark well
   fillRect(SHAFT_X0, HUD_H, SHAFT_X1 - 1, PANEL_Y - 1, rgb565(20, 24, 32));
@@ -6963,7 +6996,9 @@ static void drawLabShaft() {
     for (int side = 0; side < 2; side++) {
       if (!s2Foyer(curShaft, L, side)) continue;
       int x0 = side ? SHAFT_X1 : 0, x1 = side ? SCREEN_W - 1 : SHAFT_X0 - 1;
+      if (hd) gfxTagVal = TAG_METAL;
       labDuctBand(x0, x1, cy - 92, cy - 38);
+      gfxTagVal = TAG_BAY;
       labStripe(x0, x1, cy - 34, cy - 20);
       fillRect(x0, cy - 19, x1, cy, rgb565(214, 218, 224));
       fillRect(x0, cy - 2, x1, cy, rgb565(170, 176, 184));
@@ -7004,6 +7039,10 @@ static void drawLabShaft() {
   drawLine(SHAFT_X0 + 30, cableTop, SHAFT_X0 + 30, CAR_FLOOR_Y - 192, rgb565(190, 196, 206), false);
   drawLine(SHAFT_X1 - 31, cableTop, SHAFT_X1 - 31, CAR_FLOOR_Y - 192, rgb565(190, 196, 206), false);
   drawLabCar();
+  if (hd) {
+    gfxTag = nullptr;
+    lightLabShaft();
+  }
 }
 
 // A door on this side of the shaft at the car's floor? (side 0 = left)
@@ -11407,7 +11446,7 @@ static void drawArenaRoom() {
   fillRect(AR_X1 - 44, AR_DOOR_R0 + 4, AR_X1, AR_DOOR_R1 - 4, rooms[curRoom].noRightDoor ? rgb565(90, 40, 36) : rgb565(50, 90, 60));
   // pools of light from the ceiling, a lamp flickering now and then
   static const int lx[6] = { 240, 640, 1040, 240, 640, 1040 }, ly[6] = { 220, 220, 220, 550, 550, 550 };
-  for (int k = 0; k < 6; k++) {
+  for (int k = 0; k < 6 && !arenaFlat; k++) {
     float fl = (k == 4 && fmodf(clockT, 7.0f) > 6.6f && ((int)(clockT * 20) & 1)) ? 0.03f : 0.11f;
     glowDisc((float)lx[k], (float)ly[k], 250, 255, 244, 214, fl);
   }
@@ -11486,11 +11525,14 @@ static void drawArenaVignette() {            // the corners darker (over the roo
   }
 }
 
+static void drawArenaLook();
 static void drawArena() {
-  drawArenaRoom();
+  const bool hd = fxOn;                      // (ENHANCED: the room, its things and its light: lab_lights.h)
+  if (hd) drawArenaLook();
+  else drawArenaRoom();
   // things in the room
   for (int i = 0; i < AR_OBS; i++) {
-    drawObstacle(arObs[i]);
+    if (!hd) drawObstacle(arObs[i]);
     const Obstacle &o = arObs[i];
     int cx = (o.x0 + o.x1) / 2;
     if (arSearched[curRoom][i]) {                                    // searched: a tick
@@ -11554,6 +11596,7 @@ static void drawArena() {
   drawFlames();
   drawArHazards();
   drawArenaVignette();
+  if (hd) { fxPost((int)(HUD_H * UNIT_K), FB_H); gfxClip(HUD_H, PLAY_Y1); }
   if (arSearchAt >= 0 && !arSearched[curRoom][arSearchAt] && arProg[arSearchAt] <= 0)   // (beside something: what Square does)
     drawVectorText("X: SEARCH", apX, apY - 46, 1.8f, rgb565(255, 230, 140), true);
   if (nothingShowT > 0)
@@ -14992,6 +15035,8 @@ static void paintBayDecor(bool intact) {
 #define CAP_HATCH_X1 1054
 #define CAP_HATCH_Y0 (ROOM_FLOOR_Y - 162)
 static void paintLaunchBay(bool intact) {
+  bayIntactLook = intact;
+  gfxTagVal = TAG_WALL;
   fillRect(0, HUD_H, SCREEN_W - 1, PLAY_Y1, intact ? rgb565(52, 54, 58) : rgb565(34, 30, 30));   // steel (scorched, after)
   for (int x = 0; x < SCREEN_W; x += 128) {
     fillRect(x, HUD_H, x + 2, ROOM_FLOOR_Y, rgb565(22, 20, 20));
@@ -15002,9 +15047,12 @@ static void paintLaunchBay(bool intact) {
     float cx = 1060 - k * 70.0f, cy = 300 + (k * 53) % 260;
     fogDisc(cx, cy, 120.0f - k * 4, 6, 6, 6, 0.55f - k * 0.025f);
   }
+  gfxTagVal = TAG_THING;
   paintBayDecor(intact);
   // the launch tube, up through the roof, and the cradle (empty, still hot)
+  gfxTagVal = TAG_SHAFT;
   fillRect(930, HUD_H, 1130, ROOM_FLOOR_Y - 40, intact ? rgb565(34, 36, 42) : rgb565(18, 16, 16));
+  gfxTagVal = TAG_THING;
   fillRect(924, HUD_H, 930, ROOM_FLOOR_Y - 40, rgb565(90, 84, 80));
   fillRect(1130, HUD_H, 1136, ROOM_FLOOR_Y - 40, rgb565(90, 84, 80));
   for (int y = HUD_H + 20; y < ROOM_FLOOR_Y - 40; y += 70) { fillRect(930, y, 1130, y + 3, rgb565(60, 54, 50)); }
@@ -15044,6 +15092,7 @@ static void paintLaunchBay(bool intact) {
   for (int k = 0; k < 6; k++) fillRect(cx + 4 + (k % 3) * 10, ROOM_FLOOR_Y - 118 + (k / 3) * 8, cx + 10 + (k % 3) * 10, ROOM_FLOOR_Y - 113 + (k / 3) * 8, k == 4 ? rgb565(220, 60, 40) : rgb565(150, 150, 150));
   drawVectorText("LAUNCH CONTROL", (float)cx, ROOM_FLOOR_Y - 70.0f, 0.9f, rgb565(200, 180, 160), false);
   // the walkway: grating, its broken ends, and the fuel lines
+  gfxTagVal = TAG_FLOOR;
   Plat whole = { 0, SCREEN_W, ROOM_FLOOR_Y };
   for (int i = 0; i < (intact ? 1 : platCount); i++) {
     const Plat &pl = intact ? whole : plats[i];
@@ -15052,6 +15101,7 @@ static void paintLaunchBay(bool intact) {
     fillRect(pl.x0, ROOM_FLOOR_Y, pl.x1 - 1, ROOM_FLOOR_Y + 1, rgb565(130, 124, 118));
     fillRect(pl.x0, ROOM_FLOOR_Y + 16, pl.x1 - 1, PLAY_Y1, rgb565(14, 12, 12));
   }
+  gfxTagVal = TAG_PIT;
   for (int i = 0; i < (intact ? 0 : pitCount); i++) {                      // the gaps: torn edges, a glow far below
     int a = pits[i][0], b = pits[i][1];
     fillRect(a, ROOM_FLOOR_Y, b - 1, PLAY_Y1, rgb565(8, 4, 4));
@@ -15370,8 +15420,10 @@ static void paintVossRoomFor(bool doorOpen) {                              // hi
   vossDoorOpen = doorOpen;
   gfxTarget = roomBg;
   gfxClipAll();
+  if (fxOn) labTagsOn();
   paintLabRoom();
   gfxTarget = g_frame;
+  if (fxOn) { gfxTag = nullptr; bakeLab(LK_BOSS, false); }
   vossDoorOpen = saveOpen;
   curRoom = saveRoom; doorYL = sYL; doorYR = sYR; pitCount = sPit; decorCount = sDec;
 }
@@ -15416,7 +15468,13 @@ static void startCapsuleEnd(bool destroyed) {
 }
 
 // ---- the cut scenes
+static bool escSceneOn();
 static void drawSceneCaption(const char *a, const char *b, float t, float t0) {   // a caption along the bottom, fading in
+  if (fxOn && escSceneOn()) {                // (ENHANCED: the finish over the scene, under its words)
+    if (scene == SC_VOSS_ESCAPE && fxLevel >= 2) fxMirrorStrip((int)(ROOM_FLOOR_Y * UNIT_K) + 2, FB_H, 0, FB_W, 2.2f, 0.9f, TAG_FLOOR, t, false);
+    fxPost((int)(HUD_H * UNIT_K), FB_H);
+    gfxClipAll();
+  }
   float k = clampv((t - t0) / 0.6f, 0.0f, 1.0f);
   if (k <= 0) return;
   blendRect(0, SCREEN_H - 120, SCREEN_W - 1, SCREEN_H - 30, 0, 0, 0, 0.6f * k);
@@ -15430,11 +15488,14 @@ static void drawVossEscapeScene(float t) {                                 // Vo
   gfxClip(HUD_H, PLAY_Y1);
   const float typeEnd = 4.6f, doorEnd = 6.4f, walkEnd = 10.2f;
   float k = clampv((t - typeEnd) / (doorEnd - typeEnd), 0.0f, 1.0f);
-  paintVossExit(k);
+  if (k > 0 || !fxOn) paintVossExit(k);
+  if (k > 0 && fxOn) blendRect(1206, ROOM_FLOOR_Y - 202, SCREEN_W - 1, ROOM_FLOOR_Y - 1, 40, 30, 20, 0.30f);   // (in the room's light)
   drawVossDesk(t, 1);
   AgentPose p;
   float x;
   int dir = 1;
+  fxPeople = fxSceneLit = fxOn;
+  fxlN = 0;
   if (t < typeEnd) {                                                       // at the keyboard, typing
     x = 792;
     p = PERSON_IDLE;
@@ -15449,6 +15510,7 @@ static void drawVossEscapeScene(float t) {                                 // Vo
     personWalk(p, t * 1.6f);
   } else { x = 2000; p = PERSON_IDLE; }
   if (x < SCREEN_W + 60) drawPersonU(p, x, ROOM_FLOOR_Y, dir, AGENT_SCALE, PK_PROFESSOR);   // (his own size: through the door)
+  fxPeople = fxSceneLit = false;
   if (x > 1212 && x < SCREEN_W + 60) paintVossExit(1.0f);                   // (the passage's edge, over him as he goes in)
   if (t > 4.2f && t < 4.4f) sfxPlay(SFX_DOORS);
   gfxClipAll();
@@ -15493,6 +15555,8 @@ static void drawVossBoardScene(float u) {
     }
   }
   // him: in along the walkway, up to the hatch
+  fxPeople = fxSceneLit = fxOn;
+  fxlN = 0;
   AgentPose p = PERSON_IDLE;
   float x = (float)hcx;
   if (u < walk1) {
@@ -15505,6 +15569,7 @@ static void drawVossBoardScene(float u) {
     drawPersonU(p, x, F, 1, AGENT_SCALE, PK_PROFESSOR);
     if (gone > 0) blendRect(hx0, hy0, hx1, F - 6, 14, 16, 20, gone);
   }
+  fxPeople = fxSceneLit = false;
   // the hatch: two halves, sliding apart into the hull (and back)
   int half = (hx1 - hx0) / 2, slide = (int)(half * open);
   if (open < 1) {
@@ -15630,8 +15695,10 @@ static void paintBayFor() {                                                // th
   doorYL = ROOM_FLOOR_Y;
   gfxTarget = roomBg;
   gfxClipAll();
+  if (fxOn) labTagsOn();
   paintLaunchBay(true);
   gfxTarget = g_frame;
+  if (fxOn) { gfxTag = nullptr; bakeLab(-1, false); }
   doorYL = sYL;
 }
 static void updateEscapeScene() {                                          // (from updateScene: the cut scenes' ends)
@@ -16682,6 +16749,8 @@ void gameInit(uint32_t seed) {
   onTitle = true;
 }
 
+#include "lab_lights.h"   // (stage 2 with GRAPHICS: ENHANCED: what moves)
+
 void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
   if (!onTitle && fxOn) fxPace(dt);    // (too slow: a little less lighting)
   if (dt > 0.05f) dt = 0.05f;          // (after a pause: no big jumps)
@@ -16898,10 +16967,11 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
   } else if (mode == MODE_ROOM) {
     memcpy(g_frame, roomBg, sizeof(roomBg));
     gfxClip(HUD_H, PLAY_Y1);
+    fxPeople = fxRoomOn() && !lightsOut;
     if (fxRoomOn() && !lightsOut) {      // the lights that move, on the walls and everything on them
       gatherRoomLights();
       if (fxLevel >= 2) fxLightRoom(fxl, fxlN);
-      for (int i = 0; i < ornCount && curRoom < ROOM_COUNT && fxLevel >= 3; i++)
+      for (int i = 0; i < ornCount && stage == 1 && curRoom < ROOM_COUNT && fxLevel >= 3; i++)
         if (orn[i].kind == ORN_BIGFAN) fxFanRays(orn[i].x + 0.5f, orn[i].y + 0.5f, orn[i].r + 10, orn[i].r * 3.4f, fanSpin(orn[i]) / TWO_PI, 6, 0.62f);
     }
     drawOrnamentsAnim();
@@ -16913,7 +16983,7 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
       drawLabRoomBack();
       drawRobots();
       drawNpcs();
-      drawLabRoomFront();
+      drawLabFrontLit();
     }
     if (curRoom == SUB_ROOM || curRoom == ARRIVAL_ROOM) drawLoopStation(curRoom == ARRIVAL_ROOM);
     if (curHazard == HZ_ELECTRIC && elecState == 1 && flickerDim(elecT)) dimRoom();
@@ -16923,7 +16993,9 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
   } else {
     memcpy(g_frame, shaftBg, sizeof(shaftBg));
     gfxClip(HUD_H, PANEL_Y - 1);
+    fxPeople = false;                      // (the ones on the walkways are lit with the picture)
     drawShaftScene();
+    fxPeople = fxShaftOn();
   }
   gfxClip(introT >= 0 && introT < 1.9f ? CAR_FLOOR_Y - CORR_H + 1 : HUD_H, mode == MODE_SHAFT ? PANEL_Y - 1 : PLAY_Y1);   // (in the duct: hidden)
   if (scene != SC_RIDE && !escSceneOn() && !arOn()) {
@@ -17002,6 +17074,7 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
   if (mode == MODE_ROOM && stage == 2 && curRoom < S2_ROOMS && (s2Kind[curRoom] == LK_CLONE || s2Kind[curRoom] == LK_QLAB2)) drawGas();
   if (mode == MODE_ROOM && stage == 2 && curRoom < S2_ROOMS && s2Kind[curRoom] == LK_HAZARD) drawHazStorage();
   if (mode == MODE_ROOM && (curHazard == HZ_DRONE || curHazard == HZ_CAMDRONE)) drawDrone();
+  fxPeople = false;
   if (scene != SC_RIDE && !escSceneOn() && !arOn()) {
     if (fxRoomOn() && !lightsOut) finishRoomLook();
     else if (fxShaftOn()) finishShaftLook();

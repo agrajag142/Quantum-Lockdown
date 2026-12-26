@@ -41,14 +41,16 @@ void fxLightAt(float x, float y, float *e, float *d);                // the lamp
 
 // Him: fxAgentShadow, then he is drawn, then fxAgentShade
 uint8_t *fxMask();                                                   // his outline is drawn in here (gfxTag, gfxMaskOnly)
-void fxAgentBox(float x, float feet);                                // (clears it round him)
+void fxAgentBox(float x, float feet, float half = 133, float up = 213, float down = 40);                                // (clears it round him)
 void fxAgentShadow(float dx, float dy, float a);
-void fxAgentShade(const float *e, const float *d, const FxLight *l, int n, bool mirror);
+void fxAgentShade(const float *e, const float *d, const FxLight *l, int n, bool mirror, bool lampOnHim = true);
 
 // The lift shafts (they scroll: lit afresh each frame). wall: the steel walls' lights; bay: the catwalks' and the car's
 void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, int y1, int scroll);
 void fxShaftLightAt(float x, float y, float *e, float *d);
-void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_t tag, float t);   // a polished edge or wet floor (pixels)
+void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_t tag, float t, bool puddles = true);   // a polished edge or wet floor (pixels)
 void fxPost(int y0, int y1);                                         // bloom, darker corners (pixel rows)
+extern int fxBloomFrom;                                              // how bright before it glows (0..1020)
+void fxLitPatch(int x0, int y0, int x1, int y1, float ar, float ag, float ab);   // light what was just drawn there (marked in fxMask, units)
 void fxPace(float dt);                                               // (keeps an eye on the frame rate)
 #endif

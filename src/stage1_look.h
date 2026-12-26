@@ -4,9 +4,11 @@
 
 static bool fxRoomOn() {           // this room is lit by fx.cpp
   if (!fxOn || mode != MODE_ROOM) return false;
+  if (stage == 2 && (curRoom < S2_ROOMS || curRoom == BAY_ROOM)) return true;   // (lab_look.h)
   return (stage == 1 && curRoom < ROOM_COUNT) || curRoom == CONTROL_ROOM || curRoom == SUB_ROOM || curRoom == ARRIVAL_ROOM;
 }
-static bool fxShaftOn() { return fxOn && mode == MODE_SHAFT && stage == 1; }
+static bool fxShaftOn() { return fxOn && mode == MODE_SHAFT; }
+static bool labLookOn() { return stage == 2 && (curRoom < S2_ROOMS || curRoom == BAY_ROOM); }
 static uint32_t lookH(uint32_t a, uint32_t b) {    // the same number for the same things
   uint32_t h = a * 2654435761u ^ (b + 0x9E3779B9u) * 40503u;
   h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
@@ -271,7 +273,9 @@ static void paintRoomGrowth() {
 }
 
 // ---- lighting the room just painted
+static void bakeLab(int kind, bool decks);
 static void bakeRoomLook() {
+  if (labLookOn()) { bakeLab(curRoom == BAY_ROOM ? -1 : s2Kind[curRoom], true); return; }
   FxLamp l[72];
   FxRect r[MAX_PLATS + 2];
   int n = 0, m = 0;
@@ -327,7 +331,9 @@ static void bakeRoomLook() {
 static FxLight fxl[MAX_FXL];
 static int fxlN = 0;
 static void fxl1(float x, float y, float z, float r, float cr, float cg, float cb) { if (fxlN < MAX_FXL) fxl[fxlN++] = { x, y, z, r, cr, cg, cb }; }
+static void gatherLabLights();
 static void gatherRoomLights() {
+  if (labLookOn()) { gatherLabLights(); return; }
   fxlN = 0;
   bool plain = curRoom >= ROOM_COUNT;
   fxl1(agX + agFacing * 46, feetY() - 96 * myScale, 46, 170, 0.30f, 0.36f, 0.34f);      // the little lamp on his goggles
@@ -483,7 +489,17 @@ static void drawAgentLit() {                                          // him, li
   drawAgentU(shownPose, agX, agY, agFacing, myScale);
   fxAgentShade(e, d, fxl + (room ? 1 : 0), room ? (fxlN > 0 ? fxlN - 1 : 0) : 0, !room && !inCar(agX));   // (not by his own lamp)
 }
+static void drawLabAir(int kind);
 static void finishRoomLook() {                                        // over the room and everyone in it, under the panels
+  if (labLookOn()) {
+    bool bay = curRoom == BAY_ROOM;
+    drawLabAir(bay ? -1 : s2Kind[curRoom]);
+    if (fxLevel >= 2) fxMirrorStrip((int)(ROOM_FLOOR_Y * UNIT_K) + 2, FB_H, 0, FB_W, bay ? 2.6f : 2.2f, bay ? 0.7f : 1.15f, TAG_FLOOR, clockT, bay);
+    fxBloomFrom = bay ? 850 : 930;
+    fxPost((int)(HUD_H * UNIT_K), FB_H);
+    fxBloomFrom = 850;
+    return;
+  }
   drawRoomAir();
   drawRoomGlows();
   if (fxLevel >= 2) fxMirrorStrip((int)(ROOM_FLOOR_Y * UNIT_K) + 1, FB_H, 0, FB_W, 2.6f, 0.95f, TAG_FLOOR, clockT);
@@ -611,7 +627,9 @@ static void lightShaftScene() {
   fillRect(SHAFT_X0 + 55, CAR_FLOOR_Y + 5, SHAFT_X0 + 64, CAR_FLOOR_Y + 8, m ? rgb565(255, 170, 40) : rgb565(80, 230, 120));
   glowDisc(SHAFT_X0 + 60, CAR_FLOOR_Y + 6, 16, m ? 255 : 80, m ? 170 : 230, m ? 40 : 120, 0.5f);
 }
+static void finishLabShaft();
 static void finishShaftLook() {
+  if (stage == 2) { finishLabShaft(); return; }
   for (int L = 0; L <= SUB_FLOOR && fxLevel >= 2; L++) {                // the decks, polished by years of boots
     int fy = (int)lroundf(CAR_FLOOR_Y + (L * LEVEL_GAP - carWorldY));
     if (fy < HUD_H + 30 || fy > PANEL_Y - 16) continue;
