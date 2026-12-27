@@ -11,6 +11,7 @@
 
 #include "game.h"
 #include "gfx.h"
+#include "tv_copy.h"          // copyFrame: the picture into the scanout buffer
 
 #include <pthread.h>
 #include <stdint.h>
@@ -72,60 +73,9 @@ static void notify(const char *msg) {
 
 // ============================================================ the TV picture
 static const int kW = FB_W, kH = FB_H;
-static const int kBlock = 128, kBlocksX = kW / kBlock, kBlocksY = (kH + kBlock - 1) / kBlock;
 static const size_t kFrameBytes = 0x1000000, kMemBytes = kFrameBytes * 2, kMemAlign = 0x200000;
-static const size_t kUsedBytes = (size_t)kBlocksX * kBlocksY << 16;
 static void *scanout[2];
 static int video = -1;
-
-// Inside a 128x128 block the pixels are swizzled (tiledOffset in NUCLEAR
-// MISSION's platform). blockOrder lists the block's pixels (y << 7 | x) in the
-// order they are stored, so the copy writes the scanout memory front to back.
-static uint16_t blockOrder[kBlock * kBlock];
-
-static inline uint32_t tiledInBlock(unsigned x, unsigned y) {
-  return ((y << 4) & 0x70U) ^ ((y << 5) & 0xf00U) ^ ((y << 9) & 0x1000U) ^ ((y << 8) & 0x4000U) ^
-         ((x << 2) & 0xcU) ^ ((x << 5) & 0x380U) ^ ((x << 4) & 0x400U) ^ ((x << 6) & 0x800U) ^ ((x << 9) & 0xa000U);
-}
-
-static void makeBlockOrder() {
-  for (unsigned y = 0; y < (unsigned)kBlock; y++)
-    for (unsigned x = 0; x < (unsigned)kBlock; x++) blockOrder[tiledInBlock(x, y) >> 2] = (uint16_t)(y << 7 | x);
-}
-
-static void copyFrame(void *dst) {
-  uint32_t *out = (uint32_t *)dst;
-  for (int by = 0; by < kBlocksY; ++by) {
-    bool partial = (by + 1) * kBlock > kH;
-    for (int bx = 0; bx < kBlocksX; ++bx) {
-      const uint32_t *src = g_frame + (size_t)by * kBlock * kW + bx * kBlock;
-      uint32_t *blk = out + ((size_t)(by * kBlocksX + bx) << 14);
-      if (!partial) {
-        for (int k = 0; k < kBlock * kBlock; k++) {
-          unsigned p = blockOrder[k];
-          blk[k] = src[(p >> 7) * kW + (p & 127)];
-        }
-      } else {
-        int rows = kH - by * kBlock;
-        for (int k = 0; k < kBlock * kBlock; k++) {
-          unsigned p = blockOrder[k];
-          if ((int)(p >> 7) < rows) blk[k] = src[(p >> 7) * kW + (p & 127)];
-        }
-      }
-    }
-  }
-}
-
-static void flushRange(void *address, size_t length) {
-#if defined(__x86_64__)
-  uint8_t *at = (uint8_t *)address, *end = at + length;
-  for (; at < end; at += 64) __asm__ volatile("clflush (%0)" : : "r"(at) : "memory");
-  __asm__ volatile("mfence" ::: "memory");
-#else
-  (void)address;
-  (void)length;
-#endif
-}
 
 static void videoInit() {
   video = sceVideoOutOpen(0xff, 0, 0, nullptr);
@@ -278,7 +228,6 @@ int main() {
   // the first picture, then the splash screen can go
   gameFrame(1 / 60.0f, 0, 0);
   copyFrame(scanout[0]);
-  flushRange(scanout[0], kUsedBytes);
   sceVideoOutSubmitFlip(video, 0, 1, 1);
   sceVideoOutWaitVblank(video);
   sceSystemServiceHideSplashScreen();
@@ -301,7 +250,7 @@ int main() {
     }
     int back = shown ^ 1;
     copyFrame(scanout[back]);
-    flushRange(scanout[back], kUsedBytes);
+    gameWorked((nowUs() - now) / 1000.0f);
     if (sceVideoOutSubmitFlip(video, back, 1, flip) >= 0) shown = back;
   }
 }

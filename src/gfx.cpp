@@ -9,7 +9,7 @@
 
 #include <string.h>
 
-uint32_t g_frame[FB_W * FB_H];
+alignas(64) uint32_t g_frame[FB_W * FB_H];
 uint32_t *gfxTarget = g_frame;
 uint32_t lut565[65536];
 bool gfxSmooth = true;

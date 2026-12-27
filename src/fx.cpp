@@ -1,5 +1,6 @@
 // fx.cpp - stage 1's lighting engine (see fx.h)
 #include "fx.h"
+#include <emmintrin.h>
 #include <atomic>
 #include <pthread.h>
 #include <string.h>
@@ -165,6 +166,16 @@ static inline bool blocked(float x, float y, float lx, float ly, const FxRect &r
 // One row of a small map, spread to full width (cell: pixels a cell, a power of 2)
 static inline void spreadRow(const float *a, const float *b, float fy, int cell, float *out) {
   const float k = 1.0f / cell;
+  if (cell == 8 || cell == 4) {                              // (the usual ones: 4 at a time)
+    const __m128 lo = _mm_set_ps(3 * k, 2 * k, k, 0), half = _mm_set1_ps(4 * k), f = _mm_set1_ps(fy);
+    for (int c = 0; c * cell < FB_W; c++) {
+      __m128 p = _mm_loadl_pi(_mm_setzero_ps(), (const __m64 *)(a + c)), q = _mm_loadl_pi(_mm_setzero_ps(), (const __m64 *)(b + c));
+      __m128 v = _mm_add_ps(p, _mm_mul_ps(_mm_sub_ps(q, p), f)), v0 = _mm_shuffle_ps(v, v, 0), dv = _mm_sub_ps(_mm_shuffle_ps(v, v, 0x55), v0);
+      _mm_storeu_ps(out + c * cell, _mm_add_ps(v0, _mm_mul_ps(dv, lo)));
+      if (cell == 8) _mm_storeu_ps(out + c * 8 + 4, _mm_add_ps(v0, _mm_mul_ps(dv, _mm_add_ps(lo, half))));
+    }
+    return;
+  }
   for (int c = 0; c * cell < FB_W; c++) {
     float v0 = a[c] + (b[c] - a[c]) * fy, v1 = a[c + 1] + (b[c + 1] - a[c + 1]) * fy, dv = (v1 - v0) * k;
     float *o = out + c * cell;
@@ -461,21 +472,22 @@ void fxAgentBox(float x, float feet, float half, float up, float down) {
 }
 static void blurMask(uint8_t *out, int r) {                  // his outline, blurred (a box each way)
   static uint8_t tmp[AW * AH];
-  int w = abx1 - abx0 + 1, h = aby1 - aby0 + 1, d = 2 * r + 1;
+  int w = abx1 - abx0 + 1, h = aby1 - aby0 + 1;
+  const uint32_t d = 65536 / (2 * r + 1) + 1;                // (to divide by: times this, down 16 bits)
   for (int y = 0; y < h; y++) {
     const uint8_t *s = agMask + (size_t)(y + aby0) * FB_W + abx0;
     int a = 0;
     for (int x = 0; x <= r && x < w; x++) a += s[x];
     for (int x = 0; x < w; x++) {
-      tmp[y * AW + x] = (uint8_t)(a / d);
+      tmp[y * AW + x] = (uint8_t)((uint32_t)a * d >> 16);
       a += (x + r + 1 < w ? s[x + r + 1] : 0) - (x - r >= 0 ? s[x - r] : 0);
     }
   }
-  static int col[AW];
+  static uint32_t col[AW];
   memset(col, 0, sizeof(col));
   for (int y = 0; y <= r && y < h; y++) for (int x = 0; x < w; x++) col[x] += tmp[y * AW + x];
   for (int y = 0; y < h; y++) {
-    for (int x = 0; x < w; x++) out[y * AW + x] = (uint8_t)(col[x] / d);
+    for (int x = 0; x < w; x++) out[y * AW + x] = (uint8_t)(col[x] * d >> 16);
     if (y + r + 1 < h) for (int x = 0; x < w; x++) col[x] += tmp[(y + r + 1) * AW + x];
     if (y - r >= 0) for (int x = 0; x < w; x++) col[x] -= tmp[(y - r) * AW + x];
   }
@@ -951,6 +963,8 @@ void fxStain(const uint8_t *m, int x0, int y0, int w, int h, float r, float g, f
     }
   });
 }
+
+void fxCopy(uint32_t *to, const uint32_t *from) { rows(0, FB_H, [&](int y) { memcpy(to + (size_t)y * FB_W, from + (size_t)y * FB_W, FB_W * 4); }); }
 
 // Under 50 frames a second for two seconds on end: do a little less from now on
 void fxPace(float dt) {

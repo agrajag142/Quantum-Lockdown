@@ -1,7 +1,7 @@
 # QUANTUM LOCKDOWN for the PS5
 
 A new full-screen game in the style of Impossible Mission, built from
-NUCLEAR MISSION's parts. Version 099: a title screen, the lift shafts, four
+NUCLEAR MISSION's parts. Version 100: a title screen, the lift shafts, four
 room designs (four levels each), a new layout of the complex every game,
 equipment to search, the score, health, first aid kits, a 15 minute
 countdown, the lift area's panel with its mini map, music and sound, things
@@ -78,6 +78,11 @@ Same setting (GRAPHICS: ENHANCED / CLASSIC); only the picture has changed.
 From the moving lift the walls' failing lamps hold steady instead of
 stuttering, and so does the car's own light (`carBlur`, version 098): at
 speed they looked like a strobe. They flicker again once it stops.
+
+**60 frames a second** (version 100): the finished picture goes to the TV's
+buffer 16 bytes at a time on all the threads (`tv_copy.h`); it was one pixel
+at a time on one, which pushed busy corridors down to 30. Beside the FPS, the
+milliseconds a frame takes to draw and copy: over 16.7 and it drops.
 
 ## The scenes' graphics: ENHANCED (version 096)
 

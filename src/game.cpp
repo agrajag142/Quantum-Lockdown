@@ -43,7 +43,7 @@
 #include <string.h>
 
 // ============================================================ settings
-#define GAME_VERSION      "099"
+#define GAME_VERSION      "100"
 #define COLS              9        // columns of rooms across...
 #define ROWS              6        // ...rows down...
 #define ROOM_COUNT        30       // ...and the rooms in them
@@ -1066,6 +1066,13 @@ static float msgT = 0;
 static char msgText[64] = "";
 static float clockT = 0;               // seconds since the start (blinking things)
 static float fpsShown = 60, fpsAcc = 0;
+static float workShown = 0, workSum = 0;     // ms to draw and copy a frame: the average, half a second at a time (0: not told)
+static int workN = 0;
+void gameWorked(float ms) { workSum += ms; workN++; }
+static void fpsLine(char *b, size_t n) {
+  if (workShown > 0) snprintf(b, n, "V%s  FPS %d  %.1f MS", GAME_VERSION, (int)lroundf(fpsShown), workShown);
+  else snprintf(b, n, "V%s  FPS %d", GAME_VERSION, (int)lroundf(fpsShown));
+}
 static int fpsFrames = 0;
 
 static void showMsg(const char *s, float secs) {
@@ -14453,7 +14460,7 @@ static void drawPanel() {
     line("GEAR", b, PANEL_Y + 136, rgb565(240, 240, 245));
     snprintf(b, sizeof(b), "%d/%d", s2PassFound, S2_PASSWORDS);
     line("PASSWORDS", b, PANEL_Y + 162, rgb565(190, 170, 255));
-    snprintf(b, sizeof(b), "V%s  FPS %d", GAME_VERSION, (int)lroundf(fpsShown));
+    fpsLine(b, sizeof(b));
     drawVectorText(b, (lx + SCREEN_W - 44) / 2, PANEL_Y + 186, 1.5f, rgb565(150, 160, 186), false);
     return;
   }
@@ -14467,7 +14474,7 @@ static void drawPanel() {
   line("GENERATORS ON", b, PANEL_Y + 128, rgb565(255, 220, 80));
   snprintf(b, sizeof(b), "%d", kitsLeft);
   line("FIRST AID LEFT", b, PANEL_Y + 158, rgb565(120, 230, 140));
-  snprintf(b, sizeof(b), "V%s  FPS %d", GAME_VERSION, (int)lroundf(fpsShown));
+  fpsLine(b, sizeof(b));
   drawVectorText(b, (lx + SCREEN_W - 44) / 2, PANEL_Y + 184, 1.5f, rgb565(150, 160, 186), false);
 }
 
@@ -15558,7 +15565,7 @@ static void drawSceneCaption(const char *a, const char *b, float t, float t0) { 
 static void drawVossBoardScene(float t);
 static void drawVossEscapeScene(float t) {                                 // Voss at his computer, the secret exit, gone
   if (t >= VE_BAY - 0.15f) { drawVossBoardScene(t - VE_BAY); return; }
-  memcpy(g_frame, roomBg, sizeof(roomBg));
+  fxCopy(g_frame, roomBg);
   gfxClip(HUD_H, PLAY_Y1);
   const float typeEnd = 4.6f, doorEnd = 6.4f, walkEnd = 10.2f;
   float k = clampv((t - typeEnd) / (doorEnd - typeEnd), 0.0f, 1.0f);
@@ -15598,7 +15605,7 @@ static void drawVossEscapeScene(float t) {                                 // Vo
 // ...and the launch bay, before the launch: clean, lit, the capsule in its cradle. In he comes, along the walkway,
 // up to the capsule; its hatch opens, he steps in, it shuts: sealed. (u: from VE_BAY)
 static void drawVossBoardScene(float u) {
-  memcpy(g_frame, roomBg, sizeof(roomBg));
+  fxCopy(g_frame, roomBg);
   gfxClip(HUD_H, PLAY_Y1);
   const float walk0 = 0.2f, walk1 = 5.6f, open0 = 3.8f, open1 = 4.6f, in1 = 6.6f, shut0 = 6.9f, shut1 = 7.7f;
   const int F = ROOM_FLOOR_Y, hx0 = CAP_HATCH_X0, hx1 = CAP_HATCH_X1, hy0 = CAP_HATCH_Y0, hcx = (hx0 + hx1) / 2;
@@ -16530,7 +16537,7 @@ static void drawVossScene() {
   float t = vsT, pw = vsPower();
   const bool hd = sceneHD();
   if (hd) lightVossTitle(t, pw);             // (the room in the dark, coming up as it powers up)
-  else memcpy(g_frame, roomBg, sizeof(roomBg));
+  else fxCopy(g_frame, roomBg);
   drawQcMachine(pw, t, 0, false);
   fxPeople = fxSceneLit = hd;
   // DR. VOSS: in at the left door, across to the console, working it, then turning to us
@@ -16886,6 +16893,9 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
   fpsFrames++;
   if (fpsAcc >= 0.5f) {
     fpsShown = fpsFrames / fpsAcc;
+    workShown = workN ? workSum / workN : 0;
+    workSum = 0;
+    workN = 0;
     fpsAcc = 0;
     fpsFrames = 0;
   }
@@ -17089,7 +17099,7 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
     gfxClip(HUD_H, PLAY_Y1);
     drawArena();
   } else if (mode == MODE_ROOM) {
-    memcpy(g_frame, roomBg, sizeof(roomBg));
+    fxCopy(g_frame, roomBg);
     gfxClip(HUD_H, PLAY_Y1);
     fxPeople = fxRoomOn() && !lightsOut;
     if (fxRoomOn() && !lightsOut) {      // the lights that move, on the walls and everything on them
@@ -17115,7 +17125,7 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
     if (curHazard == HZ_ELECTRIC && elecState != 0) drawFloorArcs(elecState == 2);
     if (!lightsOut) drawSearchMarks();
   } else {
-    memcpy(g_frame, shaftBg, sizeof(shaftBg));
+    fxCopy(g_frame, shaftBg);
     gfxClip(HUD_H, PANEL_Y - 1);
     fxPeople = false;                      // (the ones on the walkways are lit with the picture)
     drawShaftScene();

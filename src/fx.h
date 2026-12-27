@@ -63,5 +63,6 @@ void fxMix(const uint32_t *a, const uint32_t *b, float k, int x0, int y0, int x1
 void fxMixRound(const uint32_t *a, const uint32_t *b, float cx, float cy, float rad, float edge, float bright, int x0, int y0, int x1, int y1);   // b within rad of (cx, cy), a outside (lit by bright)
 void fxDarken(float k, float warm);
 void fxStain(const uint8_t *m, int x0, int y0, int w, int h, float r, float g, float b);
+void fxCopy(uint32_t *to, const uint32_t *from);                       // a whole picture
 void fxPace(float dt);                                               // (keeps an eye on the frame rate)
 #endif

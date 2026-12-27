@@ -39,7 +39,7 @@
 #endif
 
 // The TV picture (the platform copies it to the screen each frame)
-extern uint32_t g_frame[FB_W * FB_H];
+alignas(64) extern uint32_t g_frame[FB_W * FB_H];
 // Where drawing goes: g_frame, or a background picture being painted
 extern uint32_t *gfxTarget;
 extern uint32_t lut565[65536];
