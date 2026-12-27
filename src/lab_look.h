@@ -246,10 +246,10 @@ static void lightLabShaft() {
       if (nb < 58) b[nb++] = { (x0 + x1) / 2.0f, fy + 14.0f, 30, 330, 0.02f, 0.10f, 0.18f };                               // the strip along the deck
     }
   }
-  float hum = carMoving ? 0.86f + 0.14f * sinf(clockT * 40) : 1.0f;
+  float hum = carHum();
   b[nb++] = { (SHAFT_X0 + SHAFT_X1) / 2.0f, CAR_FLOOR_Y - 150.0f, 40, 220, 0.38f * hum, 0.46f * hum, 0.54f * hum };
   int w0 = (int)lroundf(carWorldY) - CAR_FLOOR_Y;
-  fxLightShaft(w, nw, b, nb, (int)(PANEL_Y * UNIT_K), (int)(w0 * UNIT_K) & 0xffff);
+  fxLightShaft(w, nw, b, nb, (int)(PANEL_Y * UNIT_K), (int)(w0 * UNIT_K) & 0xffff, carBlur);
   for (int L = 0; L <= S2_ARRIVAL; L++) {                                      // what shines by itself, again
     if (!s2Stops(curShaft, L)) continue;
     int fy = screenY(L), cy = fy - CORR_H;

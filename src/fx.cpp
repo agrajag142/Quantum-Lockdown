@@ -544,7 +544,7 @@ void fxAgentShade(const float *e, const float *d, const FxLight *ls, int n, bool
 
 // ============================================================ the lift shafts: lit afresh as they scroll by
 static float smap[2][5][LH][LW];     // [the steel walls, everything else][r g b, the shine on the steel (and how blue)]
-void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, int y1, int scroll) {
+void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, int y1, int scroll, float blur) {
   int rowsN = y1 / 8 + 2;
   bands((rowsN + 7) / 8, [&](int b) {
     for (int cy = b * 8; cy < b * 8 + 8 && cy < rowsN && cy < LH; cy++) {
@@ -586,7 +586,7 @@ void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, 
     const uint8_t *__restrict t = fxTag + (size_t)y * FB_W;
     const uint8_t *nz = fxNoise + (((y + scroll) & 511) << 9), *gn = fxNoise + ((((y + scroll) * 37) & 511) << 9);
     float dirt[FB_W], line[FB_W];                              // (grimy; each brushed line shines its own way)
-    for (int x = 0; x < FB_W; x++) { dirt[x] = 0.30f + nz[(x >> 1) & 511] * (0.24f / 255); line[x] = 10 + gn[(x >> 5) & 511] * 0.20f; }
+    for (int x = 0; x < FB_W; x++) { dirt[x] = 0.30f + nz[(x >> 1) & 511] * (0.24f / 255); line[x] = 10 + (gn[(x >> 5) & 511] + (128 - gn[(x >> 5) & 511]) * blur) * 0.20f; }   // (blur: smeared by speed)
     for (int x = 0; x < FB_W; x++) {
       uint32_t p = o[x];
       const bool steel = t[x] == TAG_METAL;

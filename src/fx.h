@@ -46,7 +46,7 @@ void fxAgentShadow(float dx, float dy, float a);
 void fxAgentShade(const float *e, const float *d, const FxLight *l, int n, bool mirror, bool lampOnHim = true);
 
 // The lift shafts (they scroll: lit afresh each frame). wall: the steel walls' lights; bay: the catwalks' and the car's
-void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, int y1, int scroll);
+void fxLightShaft(const FxLight *wall, int nWall, const FxLight *bay, int nBay, int y1, int scroll, float blur = 0);
 void fxShaftLightAt(float x, float y, float *e, float *d);
 void fxMirrorStrip(int y0, int y1, int x0, int x1, float squash, float a, uint8_t tag, float t, bool puddles = true);   // a polished edge or wet floor (pixels)
 void fxPost(int y0, int y1, int x0 = 0, int x1 = FB_W);                                         // bloom, darker corners (pixel rows)

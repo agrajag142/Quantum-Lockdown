@@ -27,6 +27,9 @@ static float lampFlicker(int i) {                                   // a failing
   if (k > 3.7f && k < 3.95f) return 0.1f;
   return 0.92f + 0.08f * sinf(t * 60);
 }
+// The same tube seen from the lift: past it at speed, its stutter and the lift's together would look like a strobe, so it holds steady
+static float shaftFlicker(int i) { float k = lampFlicker(i); return k + (0.88f - k) * carBlur; }
+static float carHum() { return 1 - carBlur * (0.06f + 0.03f * sinf(clockT * 5)); }   // the car's own light, moving: a slow, slight dip
 static void addLamp(int x, int y, int w, uint32_t h, bool under) {
   if (rLampCount >= MAX_LAMPS) return;
   int s = (h >> 9) % 100;
@@ -579,24 +582,24 @@ static void lightShaftScene() {
       if (bay)
         for (int x = x0 + 50, k = 0; x < x1 - 20; x += 120, k++) {
           int st = shaftLampState(L, side, k);
-          float i = st == 1 ? 0.0f : (st == 2 ? lampFlicker(k + L * 3) : 1.0f);
+          float i = st == 1 ? 0.0f : (st == 2 ? shaftFlicker(k + L * 3) : 1.0f);
           if (nb < 56 && i > 0) b[nb++] = { x + 9.0f, fy - CORR_H + 16.0f, 40, 180, 0.72f * i, 0.60f * i, 0.42f * i };
           if (ng < 60) gl[ng++] = { x + 9.0f, fy - CORR_H + 2.5f, i, true };
         }
       for (int k = 0; k < 2; k++) {                                    // floodlights on the steel
         float x = x0 + 140.0f + k * 300, y = fy + (bay ? 30.0f : -176.0f);
         int st = shaftLampState(L, side, 20 + k);
-        float i = st == 1 ? 0.0f : (st == 2 ? lampFlicker(k + L * 5 + 9) : 1.0f);
+        float i = st == 1 ? 0.0f : (st == 2 ? shaftFlicker(k + L * 5 + 9) : 1.0f);
         if (nw < 36 && i > 0) w[nw++] = { x, y + 16, 40, bay ? 190.0f : 290.0f, 0.50f * i, 0.55f * i, 0.62f * i };
         if (ng < 60) gl[ng++] = { x, y, i, false };
       }
     }
   }
-  float hum = carMoving ? 0.82f + 0.18f * sinf(clockT * 40) : 1.0f;    // the car's own light, spilling out
+  float hum = carHum();    // the car's own light, spilling out
   if (nb < 60) b[nb++] = { (SHAFT_X0 + SHAFT_X1) / 2.0f, CAR_FLOOR_Y - 150.0f, 40, 210, 0.62f * hum, 0.62f * hum, 0.56f * hum };
   if (nw < 40) w[nw++] = { (SHAFT_X0 + SHAFT_X1) / 2.0f, CAR_FLOOR_Y - 90.0f, 40, 210, 0.34f * hum, 0.33f * hum, 0.28f * hum };
   int w0 = (int)lroundf(carWorldY) - CAR_FLOOR_Y;
-  fxLightShaft(w, nw, b, nb, (int)(PANEL_Y * UNIT_K), (int)(w0 * UNIT_K) & 0xffff);
+  fxLightShaft(w, nw, b, nb, (int)(PANEL_Y * UNIT_K), (int)(w0 * UNIT_K) & 0xffff, carBlur);
   for (int i = 0; i < ng; i++) {
     float k = gl[i].k;
     if (gl[i].y < HUD_H - 40 || gl[i].y > PANEL_Y + 40) continue;

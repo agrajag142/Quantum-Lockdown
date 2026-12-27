@@ -43,7 +43,7 @@
 #include <string.h>
 
 // ============================================================ settings
-#define GAME_VERSION      "097"
+#define GAME_VERSION      "098"
 #define COLS              9        // columns of rooms across...
 #define ROWS              6        // ...rows down...
 #define ROOM_COUNT        30       // ...and the rooms in them
@@ -848,6 +848,7 @@ static float carWorldY = 0;            // world height of the car (floor * LEVEL
 static int carFloor = 0;               // the floor it is at, or heading for
 static bool carMoving = false;
 static float carSpeed = 0;
+static float carBlur = 0;               // how fast the walls go by: 0 (standing, or slowly) .. 1: their flickering lights and fine shine calm down
 
 // The current room, built from its layout
 struct Lift {
@@ -7989,12 +7990,14 @@ static void updateLifts(float dt) {
       l.y += (target > l.y) ? step : -step;
     }
   }
+  float going = 0;
   if (mode == MODE_SHAFT && carMoving) {
     float target = (float)(carFloor * LEVEL_GAP);
     float dist = fabsf(target - carWorldY);
     carSpeed = fminf(fmaxf(carSpeed, CAR_SPEED) + CAR_ACCEL * dt, CAR_MAX_SPEED);
     float v = fminf(carSpeed, fmaxf(sqrtf(2.0f * CAR_ACCEL * dist), CAR_SPEED * 0.5f));   // (slowing down for the stop)
     float step = v * dt;
+    going = clampv(v / CAR_SPEED, 0.0f, 1.0f);
     if (dist <= step) {
       carWorldY = target;
       carMoving = false;
@@ -8004,6 +8007,7 @@ static void updateLifts(float dt) {
       carWorldY += (target > carWorldY) ? step : -step;
     }
   }
+  carBlur = going > carBlur ? fminf(going, carBlur + dt * 5) : fmaxf(going, carBlur - dt * 2);   // (easing in and out)
 }
 
 // The piece of equipment he is standing at, or -1
