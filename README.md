@@ -1,7 +1,7 @@
 # QUANTUM LOCKDOWN for the PS5
 
 A new full-screen game in the style of Impossible Mission, built from
-NUCLEAR MISSION's parts. Version 098: a title screen, the lift shafts, four
+NUCLEAR MISSION's parts. Version 099: a title screen, the lift shafts, four
 room designs (four levels each), a new layout of the complex every game,
 equipment to search, the score, health, first aid kits, a 15 minute
 countdown, the lift area's panel with its mini map, music and sound, things
@@ -1115,8 +1115,8 @@ None in room 1, where he starts. The map marks the ones he has been in.
   far end, the circle across its rim - not cut out. The EXIT lamps, red
   lights and lift pad lamps still glow.
 
-- **Security cameras** (6 rooms with one, 20%; 3 rooms with two, 10%): hung
-  from the ceiling in a top corner (or both), each sweeping its beam across
+- **Security cameras** (6 rooms with one, 20%; 3 rooms with two, 10%): small,
+  dark, close up under the ceiling in a top corner (or both), each sweeping its beam across
   the room and back every 6 seconds (with two, the second takes 7.1, so the
   beams drift apart). The beam goes through everything:
   walls, floors, equipment. Standing still in it is safe (searching too);

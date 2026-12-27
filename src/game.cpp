@@ -43,7 +43,7 @@
 #include <string.h>
 
 // ============================================================ settings
-#define GAME_VERSION      "098"
+#define GAME_VERSION      "099"
 #define COLS              9        // columns of rooms across...
 #define ROWS              6        // ...rows down...
 #define ROOM_COUNT        30       // ...and the rooms in them
@@ -156,8 +156,8 @@
 #define CAM_PERIOD        6.0f     // seconds for a sweep across and back...
 #define CAM2_PERIOD       7.1f     // ...the second camera in a room with two: a little slower, so the beams drift apart
 #define CAM_MID_DEG       38.0f    // the sweep: its middle (degrees from straight down, out into the room)...
-#define CAM_SWING_DEG     34.0f    // ...and how far each way
-#define CAM_HALF_DEG      7.0f     // half the width of the beam (it goes through everything)
+#define CAM_SWING_DEG     32.5f    // ...and how far each way
+#define CAM_HALF_DEG      6.7f     // half the width of the beam (it goes through everything)
 #define CAM_REACT         0.12f    // seconds of moving in the beam before it notices
 #define CAM_ENTRY_GRACE   0.8f     // seconds after coming in before it can notice
 #define CAUGHT_SECONDS    1.6f     // hands up, then back at the door he came in by
@@ -3002,7 +3002,7 @@ static void placeDecor(const RoomInfo &ri, const WideRoom &t) {
 }
 
 // Where a room's security cameras hang (top left / top right corners)
-#define CAM_Y (CEIL_Y + 40)
+#define CAM_Y (CEIL_Y + 14)               // (what it turns on: close up under the ceiling)
 static const WideRoom &roomTemplate(int idx);
 // Can every lift ride in the room be timed past a camera hung at x? A ride
 // can't be stopped part way, so for each run between two stops (up and down)
@@ -3147,7 +3147,7 @@ static void placeOrnaments(const RoomInfo &ri) {
     clearBox(decor[i].x - hw - 6, decor[i].y - decorH[decor[i].kind] - 44, decor[i].x + hw + 6, decor[i].y);
   }
   float cx[2];
-  for (int k = roomCameras(ri, cx) - 1; k >= 0; k--) clearBox((int)cx[k] - 44, CEIL_Y, (int)cx[k] + 44, CAM_Y + 40);
+  for (int k = roomCameras(ri, cx) - 1; k >= 0; k--) clearBox((int)cx[k] - 44, CEIL_Y, (int)cx[k] + 44, CEIL_Y + 80);
   clearBox(0, doorYL - DOOR_H - 52, 124, doorYL);
   clearBox(SCREEN_W - 125, doorYR - DOOR_H - 52, SCREEN_W, doorYR);
   char b[16];
@@ -6145,14 +6145,6 @@ static void paintRoomFlat() {
   drawVectorText(b, signX > 0 ? signX : SCREEN_W / 2, signY, 5.0f, hd ? rgb565(wr + 90, wg + 90, wb + 84) : rgb565(70, 80, 96), true);
   if (hd) gfxTagVal = TAG_THING;
   for (int i = 0; i < ornCount; i++) paintOrnament(orn[i]);
-  float cx[2];
-  for (int k = roomCameras(rooms[curRoom], cx) - 1; k >= 0; k--) {   // the cameras' ceiling mounts and arms
-    int x = (int)cx[k];
-    fillRect(x - 22, CEIL_Y - 4, x + 22, CEIL_Y + 2, rgb565(70, 76, 88));
-    fillRect(x - 22, CEIL_Y - 4, x + 22, CEIL_Y - 3, rgb565(130, 136, 148));
-    fillRect(x - 3, CEIL_Y + 2, x + 3, CAM_Y - 4, rgb565(90, 96, 108));
-    fillCircle(x, CAM_Y, 6, rgb565(50, 54, 64));
-  }
   gfxTagVal = TAG_SHAFT;
   for (int i = 0; i < liftCount; i++) paintLiftShaft(lifts[i], wr, wg, wb);
   for (int i = 0; i < platCount; i++) { gfxTagVal = plats[i].y >= ROOM_FLOOR_Y ? TAG_FLOOR : TAG_PLAT; paintPlatform(plats[i]); }
@@ -13115,6 +13107,57 @@ static void drawGoggleReadout() {         // (NIGHT VISION and the corners of th
   fillRect(SCREEN_W - 1 - m - L, yb - 2, SCREEN_W - 1 - m, yb, gc); fillRect(SCREEN_W - 3 - m, yb - L, SCREEN_W - 1 - m, yb, gc);
 }
 
+// A security camera: a small dark housing on a ball joint close under the ceiling, a hood over it, its lens lit by what it sees
+static void drawCamera(const Camera &c) {
+  const float a = c.angle * 0.017453293f, ux = sinf(a), uy = cosf(a), s = c.mid >= 0 ? 1.0f : -1.0f, vx = uy * s, vy = -ux * s;   // (u: along it; v: up out of its back)
+  auto quad = [&](float u0, float u1, float v0, float v1, uint16_t col, float slope = 0) {
+    float x[4] = { c.x + ux * u0 + vx * v0, c.x + ux * u1 + vx * v0, c.x + ux * (u1 + slope) + vx * v1, c.x + ux * u0 + vx * v1 };
+    float y[4] = { c.y + uy * u0 + vy * v0, c.y + uy * u1 + vy * v0, c.y + uy * (u1 + slope) + vy * v1, c.y + uy * u0 + vy * v1 };
+    fillPolygonF(x, y, 4, col);
+  };
+  // its mount: a plate on the ceiling, a short neck, the ball it turns on
+  fillRectF(c.x - 9, CEIL_Y - 1, c.x + 9, CEIL_Y + 3, rgb565(34, 37, 44));
+  fillRectF(c.x - 9, CEIL_Y + 2.2f, c.x + 9, CEIL_Y + 3, rgb565(74, 80, 92));
+  fillRectF(c.x - 2.4f, CEIL_Y + 3, c.x + 2.4f, c.y, rgb565(28, 30, 36));
+  fillRectF(c.x - 1.6f, CEIL_Y + 3, c.x - 0.6f, c.y, rgb565(86, 92, 104));
+  {                                                      // its cable, looping from the plate into its back
+    float px = c.x - 6 * s, py = CEIL_Y + 3, bx = c.x - ux * 7, by = c.y - uy * 7;
+    for (int i = 1; i <= 8; i++) {
+      float t = i / 8.0f, x = c.x - 6 * s + (bx - c.x + 6 * s) * t - s * 7 * sinf(t * 3.1416f), y = CEIL_Y + 3 + (by - CEIL_Y - 3) * t;
+      drawLineF(px, py, x, y, rgb565(16, 17, 20), 1.3f);
+      px = x; py = y;
+    }
+  }
+  // the housing: round, so shaded in strips from its lit back to its dark belly
+  static const uint8_t tone[7] = { 20, 25, 31, 38, 47, 62, 52 };
+  for (int i = 0; i < 7; i++) {
+    float v0 = -4.6f + i * 9.2f / 7, v1 = v0 + 9.2f / 7 + 0.15f;
+    int g = tone[i];
+    quad(-7.5f, 11.5f, v0, v1, rgb565(g, g + 2, g + 7));
+  }
+  quad(-9, -7, -3.4f, 3.4f, rgb565(24, 26, 31));          // its back cap, cooling ribs, a seam
+  for (int i = 0; i < 3; i++) quad(-5.8f + i * 1.9f, -5.0f + i * 1.9f, -4.2f, 4.2f, rgb565(14, 15, 19));
+  quad(5.6f, 6.1f, -4.6f, 4.6f, rgb565(14, 15, 19));
+  quad(-6, 15, 4.6f, 6.2f, rgb565(40, 43, 51), 1.5f);     // the hood, jutting out over the lens
+  quad(-6, 16, 5.9f, 6.5f, rgb565(112, 120, 134), 0.3f);
+  // the lens: a ring, the glass, a glint; amber when it has him, red when it has caught him
+  const int lr = c.view == 2 ? 255 : c.view == 1 ? 255 : 120, lg = c.view == 2 ? 50 : c.view == 1 ? 170 : 170, lb = c.view == 2 ? 40 : c.view == 1 ? 50 : 235;
+  const float lx = c.x + ux * 11.5f, ly = c.y + uy * 11.5f;
+  quad(10.6f, 13, -4.2f, 4.2f, rgb565(12, 13, 16));
+  quad(12.6f, 13.2f, -3.9f, 3.9f, rgb565(70, 76, 88));
+  quad(13, 14, -2.8f, 2.8f, rgb565(lr / 3, lg / 3, lb / 3));
+  quad(13.2f, 14.2f, -1.5f, 1.8f, rgb565(lr, lg, lb));
+  glowDisc(lx + ux * 3, ly + uy * 3, c.view ? 20 : 13, lr, lg, lb, c.view ? 0.75f : 0.40f);
+  // its status light, winking (steady once it's on him)
+  const float sx = c.x - ux * 1.2f + vx * -1.4f + ux * 4, sy = c.y - uy * 1.2f + vy * -1.4f + uy * 4;
+  const bool led = c.view != 0 || fmodf(clockT, 1.0f) < 0.5f;
+  auto dot = [](float x, float y, float r, uint16_t col) { pxCircle(x * UNIT_K, y * UNIT_K, r * UNIT_K, c32(col)); };
+  dot(sx, sy, 1.2f, led ? rgb565(255, 60, 44) : rgb565(84, 20, 16));
+  if (led) glowDisc(sx, sy, 8, 255, 40, 28, 0.55f);
+  dot(c.x, c.y, 2.0f, rgb565(30, 33, 40));        // the pivot's bolt
+  dot(c.x - 0.4f, c.y - 0.5f, 0.8f, rgb565(98, 106, 120));
+}
+
 // The cameras: each beam (see-through, yellow; amber on him; red when it has caught him), then the camera
 static void drawCameras() {
   for (int k = 0; k < camCount; k++) {
@@ -13134,20 +13177,7 @@ static void drawCameras() {
     uint16_t edge = c.view == 2 ? rgb565(255, 90, 70) : (c.view == 1 ? rgb565(255, 190, 90) : rgb565(170, 160, 110));
     drawLineF(xs[0], ys[0], xs[1], ys[1], edge, 1.0f);
     drawLineF(xs[0], ys[0], xs[N + 1], ys[N + 1], edge, 1.0f);
-    // the camera, pointing along its beam
-    float a = c.angle * 0.017453293f, ux = sinf(a), uy = cosf(a), vx = uy, vy = -ux;
-    const float body[6][2] = { { -10, -11 }, { 20, -10 }, { 27, -7 }, { 27, 7 }, { 20, 10 }, { -10, 11 } };
-    float bx[6], by[6];
-    for (int i = 0; i < 6; i++) {
-      bx[i] = c.x + ux * body[i][0] + vx * body[i][1];
-      by[i] = c.y + uy * body[i][0] + vy * body[i][1];
-    }
-    fillPolygonF(bx, by, 6, rgb565(190, 196, 206));
-    drawLineF(bx[0], by[0], bx[1], by[1], rgb565(230, 234, 240), 1.5f);
-    fillCircle((int)lroundf(c.x + ux * 27), (int)lroundf(c.y + uy * 27), 6, rgb565(20, 24, 30));
-    fillCircle((int)lroundf(c.x + ux * 27), (int)lroundf(c.y + uy * 27), 2, rgb565(90, 130, 200));
-    bool led = c.view != 0 || ((int)(clockT * 2) & 1);
-    fillCircle((int)lroundf(c.x - ux * 3 + vx * 6), (int)lroundf(c.y - uy * 3 + vy * 6), 2, led ? rgb565(255, 40, 30) : rgb565(80, 20, 16));
+    drawCamera(c);
   }
 }
 
