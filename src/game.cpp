@@ -43,7 +43,7 @@
 #include <string.h>
 
 // ============================================================ settings
-#define GAME_VERSION      "096"
+#define GAME_VERSION      "097"
 #define COLS              9        // columns of rooms across...
 #define ROWS              6        // ...rows down...
 #define ROOM_COUNT        30       // ...and the rooms in them
@@ -1057,6 +1057,9 @@ static bool quitGameNow = false;       // ...and then the platform ends the prog
 static float hiResetDoneT = 0;
 static bool briefingOn = false;        // STAGE 1's briefing, after the opening: X to start
 static float briefingT = 0;
+#define MUSIC_VOL_STEPS 10
+#define MUSIC_VOL_USUAL 5                    // (this: the levels at the top of this file; 10: twice as loud; 0: silent)
+static std::atomic<int> gameMusicVol{ MUSIC_VOL_USUAL };   // GAME MUSIC VOLUME (the settings): the stages' and the lift's, not the title's or the end's
 static std::atomic<bool> musicOn[2] = { true, true };   // 0 ELEVATOR MUSIC, 1 STAGE MUSIC (the settings)
 static float msgT = 0;
 static char msgText[64] = "";
@@ -1528,7 +1531,12 @@ void gameAudio(short *out, int frames) {
   memset(acc, 0, (size_t)frames * 2 * sizeof(int32_t));
   int want = tuneWanted.load(std::memory_order_relaxed);
   if (tuneReady[2] && tuneGain[2] <= 0 && titleFromStart.exchange(false)) micromod3_set_position(0);
+  static float gameVol = 1;                  // (sliding to what's set, so that it doesn't click)
+  const float gameWant = gameMusicVol.load(std::memory_order_relaxed) / (float)MUSIC_VOL_USUAL, gameStep = 8.0f / AUDIO_RATE, gameFrom = gameVol;
+  for (int n = 0; n < frames; n++) gameVol = gameVol < gameWant ? fminf(gameVol + gameStep, gameWant) : fmaxf(gameVol - gameStep, gameWant);
   for (int k = 0; k < TUNES; k++) {
+    const bool inGame = k == 0 || k == 1 || k == 3;
+    float gv = gameFrom;
     static const float vols[TUNES] = { ELEVATOR_MUSIC_VOLUME, STAGE1_MUSIC_VOLUME, TITLE_MUSIC_VOLUME, STAGE2_MUSIC_VOLUME,
                                        GAMEOVER_MUSIC_VOLUME, GAMEOVER_MUSIC_VOLUME };
     float vol = vols[k];
@@ -1544,8 +1552,10 @@ void gameAudio(short *out, int frames) {
       else if (tuneGain[k] > target) tuneGain[k] = fmaxf(tuneGain[k] - step, target);
       // the MOD's channels are panned hard left and right: each side gets a little of the other
       float l = tuneBuf[n * 2], r = tuneBuf[n * 2 + 1];
-      acc[n * 2] += (int32_t)((l * 0.62f + r * 0.25f) * tuneGain[k]);
-      acc[n * 2 + 1] += (int32_t)((r * 0.62f + l * 0.25f) * tuneGain[k]);
+      gv = gv < gameWant ? fminf(gv + gameStep, gameWant) : fmaxf(gv - gameStep, gameWant);
+      const float g = tuneGain[k] * (inGame ? gv : 1.0f);
+      acc[n * 2] += (int32_t)((l * 0.62f + r * 0.25f) * g);
+      acc[n * 2 + 1] += (int32_t)((r * 0.62f + l * 0.25f) * g);
     }
   }
   for (int n = 0; n < frames; n++) {
@@ -2570,13 +2580,15 @@ static void qcFrame(int x0, int y0, int x1, int y1) {          // a wall screen'
   drawRectOutline(x0 - 8, y0 - 8, x1 + 8, y1 + 8, rgb565(90, 110, 140), 2);
   fillRect(x0, y0, x1, y1, rgb565(4, 10, 22));
 }
-static void paintTestRoom() {
+static void paintTestRoom(bool fans = true) {                   // (fans: false on the title: its name goes there)
   // the fans' housing over the machine, its ducts down to the cryostat
+  if (fans) {
   fillRect(460, 116, 820, 204, rgb565(40, 46, 58));
   drawRectOutline(460, 116, 820, 204, rgb565(110, 130, 160), 2);
   for (int f = 0; f < 3; f++) fillCircle(527 + f * 113, 160, 38, rgb565(14, 18, 26));
   fillRect(560, 204, 580, QC_GLASS_Y0, rgb565(70, 80, 96));
   fillRect(700, 204, 720, QC_GLASS_Y0, rgb565(70, 80, 96));
+  }
   // the cryostat: a cap, the glass, the cold stages hanging inside
   fillRect(526, QC_GLASS_Y0 - 14, 754, QC_GLASS_Y0 + 6, rgb565(150, 160, 176));
   fillRect(540, QC_GLASS_Y0 + 6, 740, QC_GLASS_Y1, rgb565(8, 14, 30));
@@ -6606,9 +6618,9 @@ static void drawEndRoomsBack(int k) {
   }
 }
 
-static void drawQcMachine(float power, float t, float spin) {   // the fans, the lights, the racks, the gas (power: 0 off .. 1 running)
+static void drawQcMachine(float power, float t, float spin, bool fans = true) {   // the fans, the lights, the racks, the gas (power: 0 off .. 1 running)
   // the fans (spin: how far round they've gone)
-  for (int f = 0; f < 3; f++) {
+  for (int f = 0; f < 3 && fans; f++) {
     int cx = 527 + f * 113, cy = 160;
     float a0 = spin * (f == 1 ? -1 : 1) + f;
     for (int b = 0; b < 5; b++) {
@@ -16144,15 +16156,16 @@ static void drawEntry() {
 
 // ============================================================ the settings (Triangle), STAGE 1's briefing
 #define SETTINGS_FILE QL_DATA_DIR "/settings.bin"
-#define SETTINGS_ITEMS 9
+#define SETTINGS_ITEMS 10
 static void loadSettings() {
   FILE *f = fopen(SETTINGS_FILE, "rb");
   if (!f) return;
-  uint8_t b[3] = { 1, 1, 1 };
-  if (fread(b, 1, 3, f) >= 2) {        // (an older file has no third)
+  uint8_t b[4] = { 1, 1, 1, MUSIC_VOL_USUAL };
+  if (fread(b, 1, 4, f) >= 2) {        // (an older file has no third, or no fourth)
     musicOn[1].store(b[0] != 0);
     musicOn[0].store(b[1] != 0);
     fxOn = b[2] != 0;
+    gameMusicVol.store(b[3] <= MUSIC_VOL_STEPS ? b[3] : MUSIC_VOL_USUAL);
   }
   fclose(f);
 }
@@ -16160,8 +16173,8 @@ static void saveSettings() {
   mkdir(QL_DATA_DIR, 0777);
   FILE *f = fopen(SETTINGS_FILE, "wb");
   if (!f) return;
-  uint8_t b[3] = { (uint8_t)musicOn[1].load(), (uint8_t)musicOn[0].load(), (uint8_t)fxOn };
-  fwrite(b, 1, 3, f);
+  uint8_t b[4] = { (uint8_t)musicOn[1].load(), (uint8_t)musicOn[0].load(), (uint8_t)fxOn, (uint8_t)gameMusicVol.load() };
+  fwrite(b, 1, 4, f);
   fclose(f);
 }
 
@@ -16200,30 +16213,35 @@ static void updateSettings() {
     musicOn[k].store(!musicOn[k].load());
     saveSettings();
     sfxPlay(SFX_CLICK);
-  } else if (settingsSel == 2 && (go || side)) {   // GRAPHICS: stage 1's lighting, or as it was before
+  } else if (settingsSel == 2 && (go || side)) {   // GAME MUSIC VOLUME: left, right (X: up, and round to nothing)
+    int v = gameMusicVol.load() + (pressed & BTN_LEFT ? -1 : 1);
+    gameMusicVol.store(go && v > MUSIC_VOL_STEPS ? 0 : clampv(v, 0, MUSIC_VOL_STEPS));
+    saveSettings();
+    sfxPlay(SFX_CLICK);
+  } else if (settingsSel == 3 && (go || side)) {   // GRAPHICS: stage 1's lighting, or as it was before
     fxOn = !fxOn;
     fxLevel = 3;
     if (mode == MODE_ROOM) paintRoom();
     saveSettings();
     sfxPlay(SFX_CLICK);
-  } else if (settingsSel == 3 && go) {             // JUMP TO STAGE 2 (for testing): the sub basement's lift
+  } else if (settingsSel == 4 && go) {             // JUMP TO STAGE 2 (for testing): the sub basement's lift
     jumpToStage2();
     sfxPlay(SFX_CLICK);
-  } else if (settingsSel == 4 && (go || side)) {   // ALL ACCESS (for testing stage 2): every card reader opens
+  } else if (settingsSel == 5 && (go || side)) {   // ALL ACCESS (for testing stage 2): every card reader opens
     s2AllAccess = !s2AllAccess;
     sfxPlay(SFX_CLICK);
-  } else if (settingsSel == 5 && go) {             // RESET HIGH SCORES: X twice
+  } else if (settingsSel == 6 && go) {             // RESET HIGH SCORES: X twice
     if (hiResetConfirm) { resetHiScores(); hiResetConfirm = false; hiResetDoneT = 2.0f; sfxPlay(SFX_POWERUP); }
     else { hiResetConfirm = true; sfxPlay(SFX_CLICK); }
-  } else if (settingsSel == 6 && go) {             // QUIT TO TITLE: X twice
+  } else if (settingsSel == 7 && go) {             // QUIT TO TITLE: X twice
     if (quitConfirm) quitToTitle();
     else quitConfirm = true;
     sfxPlay(SFX_CLICK);
-  } else if (settingsSel == 7 && go) {             // QUIT GAME: X twice, and back to the PS5's home screen
+  } else if (settingsSel == 8 && go) {             // QUIT GAME: X twice, and back to the PS5's home screen
     if (quitGameConfirm) quitGameNow = true;
     else quitGameConfirm = true;
     sfxPlay(SFX_CLICK);
-  } else if (settingsSel == 8 && go) {             // RESUME
+  } else if (settingsSel == 9 && go) {             // RESUME
     settingsOn = false;
     sfxPlay(SFX_CLICK);
   }
@@ -16239,25 +16257,35 @@ static void drawSettings() {
   drawVectorText("SETTINGS", SCREEN_W / 2, y0 + 40, 4.4f, rgb565(90, 220, 255), true);
   drawVectorText("GAME PAUSED", SCREEN_W / 2, y0 + 82, 2.2f, rgb565(255, 190, 70), false);
   for (int i = 0; i < SETTINGS_ITEMS; i++) {
-    int y = y0 + 124 + i * 48;
+    int y = y0 + 122 + i * 44;
     int item = i;
     bool sel = i == settingsSel;
-    if (sel) fillRect(x0 + 24, y - 22, x1 - 24, y + 22, rgb565(36, 60, 90));
+    if (sel) fillRect(x0 + 24, y - 20, x1 - 24, y + 20, rgb565(36, 60, 90));
     uint16_t c = sel ? rgb565(255, 230, 120) : rgb565(220, 226, 236);
-    const char *label = i == 0 ? "STAGE MUSIC" : i == 1 ? "ELEVATOR MUSIC" : i == 2 ? "GRAPHICS" : i == 3 ? "JUMP TO STAGE 2" : i == 4 ? "ALL ACCESS (TEST)" :
-                        i == 5 ? (hiResetDoneT > 0 ? "HIGH SCORES RESET" : hiResetConfirm ? "X AGAIN TO RESET" : "RESET HIGH SCORES") :
-                        i == 6 ? (quitConfirm ? "X AGAIN TO QUIT" : "QUIT TO TITLE") :
-                        i == 7 ? (quitGameConfirm ? "X AGAIN TO QUIT GAME" : "QUIT GAME") : "RESUME";
-    if (item <= 2 || item == 4) {
-      bool on = item == 4 ? s2AllAccess : item == 2 ? fxOn : musicOn[i == 0 ? 1 : 0].load();
+    const char *label = i == 0 ? "STAGE MUSIC" : i == 1 ? "ELEVATOR MUSIC" : i == 2 ? "GAME MUSIC VOLUME" : i == 3 ? "GRAPHICS" : i == 4 ? "JUMP TO STAGE 2" : i == 5 ? "ALL ACCESS (TEST)" :
+                        i == 6 ? (hiResetDoneT > 0 ? "HIGH SCORES RESET" : hiResetConfirm ? "X AGAIN TO RESET" : "RESET HIGH SCORES") :
+                        i == 7 ? (quitConfirm ? "X AGAIN TO QUIT" : "QUIT TO TITLE") :
+                        i == 8 ? (quitGameConfirm ? "X AGAIN TO QUIT GAME" : "QUIT GAME") : "RESUME";
+    if (item == 2) {                                 // a row of bars, and how much
+      const int v = gameMusicVol.load();
       drawVectorText(label, x0 + 50 + vectorTextWidth(label, 3.0f) / 2, y, 3.0f, c, true);
-      const char *v = item == 2 ? (on ? "ENHANCED" : "CLASSIC") : on ? "ON" : "OFF";
+      for (int k = 0; k < MUSIC_VOL_STEPS; k++) {
+        int h = 7 + k * 2, x = x1 - 232 + k * 9;
+        fillRect(x, y + 13 - h, x + 5, y + 13, k < v ? rgb565(100, 240, 140) : rgb565(84, 96, 122));
+      }
+      char pc[8];
+      snprintf(pc, sizeof(pc), v ? "%d%%" : "OFF", v * 100 / MUSIC_VOL_STEPS);
+      drawVectorText(pc, x1 - 60 - vectorTextWidth(pc, 3.0f) / 2, y, 3.0f, v ? rgb565(100, 240, 140) : rgb565(255, 90, 70), true);
+    } else if (item <= 3 || item == 5) {
+      bool on = item == 5 ? s2AllAccess : item == 3 ? fxOn : musicOn[i == 0 ? 1 : 0].load();
+      drawVectorText(label, x0 + 50 + vectorTextWidth(label, 3.0f) / 2, y, 3.0f, c, true);
+      const char *v = item == 3 ? (on ? "ENHANCED" : "CLASSIC") : on ? "ON" : "OFF";
       drawVectorText(v, x1 - 60 - vectorTextWidth(v, 3.0f) / 2, y, 3.0f, on ? rgb565(100, 240, 140) : rgb565(255, 90, 70), true);
     } else {
-      drawVectorText(label, SCREEN_W / 2, y, 3.0f, (i == 6 && quitConfirm) || (i == 7 && quitGameConfirm) || (i == 5 && hiResetConfirm) ? rgb565(255, 90, 70) : i == 5 && hiResetDoneT > 0 ? rgb565(100, 240, 140) : c, true);
+      drawVectorText(label, SCREEN_W / 2, y, 3.0f, (i == 7 && quitConfirm) || (i == 8 && quitGameConfirm) || (i == 6 && hiResetConfirm) ? rgb565(255, 90, 70) : i == 6 && hiResetDoneT > 0 ? rgb565(100, 240, 140) : c, true);
     }
   }
-  drawVectorText("UP / DOWN: CHOOSE    X: CHANGE    TRIANGLE: BACK", SCREEN_W / 2, y1 - 26, 1.8f, rgb565(150, 158, 176), false);
+  drawVectorText(settingsSel == 2 ? "UP / DOWN: CHOOSE   LEFT / RIGHT: SET   TRIANGLE: BACK" : "UP / DOWN: CHOOSE    X: CHANGE    TRIANGLE: BACK", SCREEN_W / 2, y1 - 26, 1.8f, rgb565(150, 158, 176), false);
 }
 
 // STAGE 1: what it is about, with the generators to find
@@ -16297,9 +16325,9 @@ static void drawBriefing() {
 static bool onTitle = true;
 
 
-static float titleT = 0;                 // seconds on the title screen
-#define TITLE_STORY 15.0f                // the title's panel: the mission objectives this long...
-#define TITLE_CYCLE 30.0f                // ...then the high scores as long, round and round
+static float titlePageT = 0;             // seconds into the launch (or landing) behind the title: its panel changes with each one
+enum TitlePage : uint8_t { TP_SCORES, TP_OBJECTIVES, TP_NOTHING };
+static const uint8_t titlePages[] = { TP_SCORES, TP_NOTHING, TP_OBJECTIVES, TP_NOTHING, TP_NOTHING };   // round and round (nothing: just the scene)
 
 // The top 5, in the title's panel (it takes turns with the story)
 #define TPANEL_Y0 214                    // the title's panel (objectives / high scores)
@@ -16424,7 +16452,7 @@ static void drawTitleEffects() {
 #define VS_HACK_AT 11.0f                     // (the first site; then one every 2.4 seconds)
 #define VS_HACK_EACH 2.4f
 static bool vsOn = false;
-static float vsT = 0, vsSpin = 0;
+static float vsT = 0;
 static void bakeVossTitle();
 static void lightVossTitle(float t, float pw);
 static void finishVossTitle(float t);
@@ -16444,7 +16472,7 @@ static void paintVossRoom() {                // the quantum computer room, into 
   }
   const bool hd = fxOn;
   if (hd) { fxLabNoPanels = true; labWallHD(LK_TEST); fxLabNoPanels = false; }
-  paintTestRoom();
+  paintTestRoom(false);                      // (no fans: just the wall behind the name)
   gfxTagVal = TAG_FLOOR;
   labFloor(0, SCREEN_W - 1, ROOM_FLOOR_Y, PLAY_Y1);
   gfxTarget = g_frame;
@@ -16453,13 +16481,11 @@ static void paintVossRoom() {                // the quantum computer room, into 
 static void startVossScene() {
   vsOn = true;
   vsT = 0;
-  vsSpin = 0;
   paintVossRoom();
 }
 static float vsPower() { return clampv((vsT - VS_POWER_AT) / 3.5f, 0.0f, 1.0f); }
 static void updateVossScene(float dt) {
   vsT += dt;
-  vsSpin += dt * 9.0f * vsPower();           // (the fans spinning up)
   if (vsT >= VS_SECONDS) vsOn = false;
 }
 static int vsSiteState(int i) {              // 0 secure, 1 breaching, 2 hacked
@@ -16471,7 +16497,7 @@ static void drawVossScene() {
   const bool hd = sceneHD();
   if (hd) lightVossTitle(t, pw);             // (the room in the dark, coming up as it powers up)
   else memcpy(g_frame, roomBg, sizeof(roomBg));
-  drawQcMachine(pw, t, vsSpin);
+  drawQcMachine(pw, t, 0, false);
   fxPeople = fxSceneLit = hd;
   // DR. VOSS: in at the left door, across to the console, working it, then turning to us
   AgentPose p;
@@ -16571,6 +16597,7 @@ static void drawVossScene() {
 static int titleLaunches = 0;
 static int titleSeq = 0;                     // (0: Dr. Voss, 1..5: launches, 6: a landing)
 #define TS_CROP_Y 170                        // (the part of the scene's square shown: 720 wide, 405 high, filling the screen)
+static int titlePage() { return titlePages[(titleLaunches > 0 ? titleLaunches - 1 : 0) % (int)sizeof(titlePages)]; }
 static void updateTitleScene(float dt) {
   sfxMute = true;
   if (vsOn) {
@@ -16597,7 +16624,9 @@ static void updateTitleScene(float dt) {
       startLaunchScene(fxRnd(0, NUKE_SITES));
     }
     titleLaunches++;
+    titlePageT = 0;
   }
+  titlePageT += dt;
   updateLaunchScene(dt);
   sfxMute = false;
 }
@@ -16605,7 +16634,7 @@ static void drawScaledScene(int cropY, uint32_t bright);
 static void drawTitleScene() {
   pxRect(0, 0, FB_W - 1, FB_H - 1, 0);
   if (!launchOn) return;
-  drawScaledScene(TS_CROP_Y, 154);
+  drawScaledScene(TS_CROP_Y, titlePage() == TP_NOTHING ? 236 : 154);   // (darker under the words)
 }
 // The cut scene's square (a launch, a landing), a crop of it scaled up to fill the screen, darkened (bright/256)
 static void drawSceneFull(int cropY, uint32_t bright);
@@ -16663,6 +16692,11 @@ static void drawTitle() {
   uint16_t glow = rgb565(60 + (int)(40 * pulse), 34, 12), main = rgb565(255, 190, 70);
   const float ty1 = 62, ty2 = 156, ts = 10.0f;
   bool glitch = fmodf(clockT, 4.3f) < 0.16f;
+  const bool bare = !vsOn && titlePage() == TP_NOTHING;   // (nothing over the scene: the words outlined, to read over its flames)
+  if (bare) {
+    drawVectorTextW(w1, SCREEN_W / 2, ty1, ts, rgb565(24, 12, 8), 11.0f);
+    drawVectorTextW(w2, SCREEN_W / 2, ty2, ts, rgb565(24, 12, 8), 11.0f);
+  }
   if (sceneHD()) {                             // (ENHANCED: a neon sign: its light spilling round it)
     drawNeon(0.80f + 0.20f * pulse);
   } else {
@@ -16684,13 +16718,13 @@ static void drawTitle() {
     drawVectorTextW(w1, SCREEN_W / 2, ty1, ts, rgb565(255, 238, 196), 1.4f);
     drawVectorTextW(w2, SCREEN_W / 2, ty2, ts, rgb565(255, 238, 196), 1.4f);
   }
-  // the panel: the mission objectives, then the high scores, 15 seconds each (on a dark band, over the scene; not over Dr. Voss's)
-  if (!vsOn) {
-    blendRect(150, TPANEL_Y0 - 14, SCREEN_W - 151, TPANEL_Y0 + 336, 0, 0, 0, 0.55f);
-    float cyc = fmodf(titleT, TITLE_CYCLE);
-    if (cyc < TITLE_STORY) drawTitleObjectives(cyc);
-    else drawTitleScores(cyc - TITLE_STORY);
+  // the panel: the high scores, the mission objectives, or nothing (on a dark band, over the scene; not over Dr. Voss's)
+  if (!vsOn && titlePage() != TP_NOTHING) {
+    blendRect(150, TPANEL_Y0 - 14, SCREEN_W - 151, TPANEL_Y0 + 336, 0, 0, 0, 0.55f * fminf(1.0f, titlePageT / 0.4f));
+    if (titlePage() == TP_OBJECTIVES) drawTitleObjectives(titlePageT);
+    else drawTitleScores(titlePageT);
   }
+  if (bare && fmodf(clockT, 1.0f) < 0.65f) drawVectorTextW("PRESS X TO START", SCREEN_W / 2, 594, 4.0f, rgb565(24, 12, 8), 7.5f);
   if (fmodf(clockT, 1.0f) < 0.65f) drawVectorText("PRESS X TO START", SCREEN_W / 2, 594, 4.0f, rgb565(240, 240, 245), true);
   if (tuneProblem[0][0]) drawVectorText(tuneProblem[0], SCREEN_W / 2, 636, 1.8f, rgb565(220, 120, 90), false);
   if (tuneProblem[1][0]) drawVectorText(tuneProblem[1], SCREEN_W / 2, 654, 1.8f, rgb565(220, 120, 90), false);
@@ -16772,7 +16806,6 @@ static void newGame() {
 
 static void goToTitle() {
   onTitle = true;
-  titleT = 0;
   launchOn = false;                          // (the title's own launches, from the first)
   launchQueued = 0;
   titleLaunches = 0;
@@ -16824,7 +16857,6 @@ void gameFrame(float dt, uint32_t heldNow, uint32_t pressedNow) {
   }
 
   if (onTitle) {
-    titleT += dt;
     updateTitleScene(dt);
     tuneWanted.store(3, std::memory_order_relaxed);
     if (pressed & BTN_JUMP) {

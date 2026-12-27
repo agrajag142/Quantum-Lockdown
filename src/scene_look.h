@@ -567,7 +567,7 @@ static void drawSceneFull(int cropY, uint32_t bright) {
   lsOX = LS_X;
   lsOY = LS_Y;
   gfxClipAll();
-  fxDarken(bright / 256.0f, lsKind == 1 && lsT < LD_FALL ? 0.0f : 1.0f);
+  fxDarken(bright / 256.0f, lsKind == 1 && lsT < LD_FALL ? 0.0f : clampv((1 - bright / 256.0f) * 2.5f, 0.0f, 1.0f));
 }
 static void finishPeace(float t) {                              // the world, safe: sunbeams, a bloom over it
   fxPuffsClear();

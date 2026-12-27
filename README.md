@@ -1,7 +1,7 @@
 # QUANTUM LOCKDOWN for the PS5
 
 A new full-screen game in the style of Impossible Mission, built from
-NUCLEAR MISSION's parts. Version 096: a title screen, the lift shafts, four
+NUCLEAR MISSION's parts. Version 097: a title screen, the lift shafts, four
 room designs (four levels each), a new layout of the complex every game,
 equipment to search, the score, health, first aid kits, a 15 minute
 countdown, the lift area's panel with its mini map, music and sound, things
@@ -1032,7 +1032,7 @@ for the top 5 asks for initials (as NUCLEAR MISSION's): UP / DOWN to change
 the letter, X (or Square, or RIGHT) for the next, LEFT to go back. The table
 has the initials, the score, the time played and the **DEATHS**: the nuclear
 toll of that game (see below; the initials screen shows it too). The title screen's panel
-takes turns, 15 seconds each: MISSION OBJECTIVES, then TOP 5 AGENTS. On the PS5 the table is kept in
+takes turns (see The title screen): TOP 5 AGENTS, MISSION OBJECTIVES, nothing. On the PS5 the table is kept in
 `/download0/quantum-lockdown/hiscores.bin` (the title's own storage; a table
 from before version 054 is kept, its deaths 0). The settings' RESET HIGH
 SCORES puts the table back to its five made-up agents.
@@ -1177,8 +1177,10 @@ The title sits at the top (title.mod playing), and now and then the name
 glitches red and cyan. Behind it all, filling the screen (darkened, silent
 under the tune), NUCLEAR MISSION's **missile launch** plays over and over (no site
 names shown); after every 5 launches, the **nuclear landing** cut
-scene (a random city), then the launches again. Under the name, on a dark
-band, these take turns every 15 seconds:
+scene (a random city), then the launches again. Under the name, the panel (on
+a dark band) changes with each launch, about 15 seconds: TOP 5 AGENTS,
+nothing, MISSION OBJECTIVES, nothing, nothing, and round again
+(`titlePages`). With nothing there, the scene is shown brighter:
 
 - **MISSION OBJECTIVES:** 1. AVERT GLOBAL NUCLEAR ANNIHILATION (a radiation
   sign) 2. NEUTRALISE THE QUANTUM COMPUTER (a quantum drive) 3. BRING DR. VOSS
@@ -1198,6 +1200,9 @@ pauses the game and the clock:
 - **ELEVATOR MUSIC** ON / OFF (both remembered: `settings.bin` beside the
   high scores). With the elevator music off, the stage music (if it's on)
   carries on playing in the lift car instead of going quiet.
+- **GAME MUSIC VOLUME** OFF to 100% (left / right; remembered): stage 1's,
+  stage 2's and the elevator's music. 50% is the level it always had, 100%
+  twice as loud. The title's and the end's music stay as they are.
 - **JUMP TO STAGE 2** (for testing): straight to the sub basement's lift
   area at the end of stage 1 (unlocked), ready to go into the station, with
   all 5 nuclear sites hacked (so the launch countdowns start straight away)
